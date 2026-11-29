@@ -107,6 +107,7 @@ except Exception as e:  # a Stop hook never fails the turn; the stderr line tell
 
 # only this turn's task is checked: Flow lines after the last user message (earlier tasks were judged at their own stop)
 turn = max([i for i, (kind, _) in enumerate(events) if kind == "prompt"], default=-1)
+final_i = max([i for i, (kind, _) in enumerate(events) if kind == "text"], default=-1)  # the final reply
 flows, last_flow = [], {}  # event index of every Flow line; name -> index of the last Flow line naming it
 for i, (kind, value) in enumerate(events):
     if kind != "text":
@@ -115,7 +116,7 @@ for i, (kind, value) in enumerate(events):
         if ln.lstrip().startswith("Flow:") and not ln.split("Flow:", 1)[1].strip().lower().startswith("answer directly"):  # the chat row needs no Exit
             flows.append(i)
             for n in NAME.findall(ln):
-                if i > turn and checked(n):
+                if i > turn and checked(n) and not (n in last_flow and i == final_i):  # a Flow line restated in the final reply is not a new task
                     last_flow[n] = i
 
 def satisfied(n, at):

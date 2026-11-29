@@ -51,6 +51,9 @@ CASES = [  # (name, records, active, expect_block)
     ("called in REPL code", [asst(FLOW, repl("await tools.Skill({skill: 'lean-build'}); await tools.Skill({skill:\"tdd\"})")), asst(DONE)], False, False),
     ("called before the Flow line does not count", [asst(skill("tdd"), skill("lean-build")), asst(FLOW), asst(text("done"))], False, True),
     ("called for an earlier task, Flow names it again", [asst(FLOW), asst(skill("tdd"), skill("lean-build")), asst(text("done")), asst(FLOW), asst(text("done"))], False, True),
+    ("Flow line restated in the final reply after the call", [asst(FLOW), asst(skill("tdd"), skill("lean-build")), asst(text(FLOW["text"] + "\n" + DONE["text"]))], False, False),
+    ("restated Flow in the final reply still needs the call when none was made", [asst(FLOW), asst(text(FLOW["text"] + "\n" + DONE["text"]))], False, True),
+    ("Flow line restated, then work, then a final reply: the restated line is a new task", [asst(FLOW), asst(skill("tdd"), skill("lean-build")), asst(FLOW), asst(text("working")), asst(DONE)], False, True),
     ("called after the Flow line", [asst(FLOW), asst(skill("tdd")), asst(skill("lean-build")), asst(DONE)], False, False),
     ("listed as x in the last reply", [asst(FLOW), asst(text("- ✗ `lean-build` and `tdd` not called: no new code"))], False, False),
     ("listed as x in an earlier reply", [asst(FLOW), asst(text("- ✗ `lean-build` and `tdd` not called: no new code")), asst(DONE)], False, False),
@@ -119,6 +122,9 @@ if blocked(r): fails += 1; print("FAIL: Exit list in last_assistant_message shou
 # stdin wins over the transcript: an Exit list earlier in the transcript does not clear a final reply without one
 r = run([asst(FLOW, skill("lean-build"), skill("tdd")), asst(DONE)], last="done")
 if not blocked(r): fails += 1; print("FAIL: last_assistant_message without an Exit list should block", r)
+# a Flow line restated in the final reply is not asked to be called again: only the missing Exit is reported
+r = run([asst(FLOW), asst(skill("tdd"), skill("lean-build")), asst(text(FLOW["text"] + "\nWhere: calc/stats.py"))])
+if "no Skill call" in r[1].get("reason", ""): fails += 1; print("FAIL a restated Flow line in the final reply should not ask for the Skill call again", r)
 r = run([asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("- ✓ red first, nhưng SQL đỏ sau code"))])
 if blocked(r) and "exception" not in r[1].get("reason", ""): fails += 1; print("FAIL reason should name the exception rule:", r)
 
