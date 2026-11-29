@@ -209,6 +209,18 @@ case("ALLOWED_DROPS lists a drop agent-tuning.md does not", 1, "oracle",
 case("ALLOWED_DROPS matches the Drop when column", 0, "check: ok",
      files={"claude/common/hooks/agent-no-downgrade": DROPS_HOOK, "claude/common/agent-tuning.md": TUNING % "opus / high, else sonnet / high,"})
 
+# an agent file's model and effort are the Default cell of its agent-tuning.md row
+def agent_md(model, effort): return "---\nname: worker\nmodel: %s\neffort: %s\n---\nDo the task.\n" % (model, effort)
+DEFAULTS = "| Agent | Default | Why | Raise when | Drop when |\n|---|---|---|---|---|\n| `worker` | sonnet / high | writes | — | — |\n| `general-purpose` | inherits the main model | built in | — | — |\n"
+case("an agent file's model differs from agent-tuning.md's Default", 1, "worker.md runs on haiku / high, but agent-tuning.md's Default is sonnet / high",
+     files={"claude/common/agents/worker.md": agent_md("haiku", "high"), "claude/common/agent-tuning.md": DEFAULTS})
+case("an agent file's effort differs from agent-tuning.md's Default", 1, "worker.md runs on sonnet / medium",
+     files={"claude/common/agents/worker.md": agent_md("sonnet", "medium"), "claude/common/agent-tuning.md": DEFAULTS})
+case("an agent file with no row in agent-tuning.md", 1, "scout.md has no row in agent-tuning.md",
+     files={"claude/common/agents/scout.md": agent_md("haiku", "low"), "claude/common/agent-tuning.md": DEFAULTS})
+case("agent files match their Default cells; a row with no agent file (built in) is fine", 0, "check: ok",
+     files={"claude/common/agents/worker.md": agent_md("sonnet", "high"), "claude/common/agent-tuning.md": DEFAULTS})
+
 # a machine that runs pi (~/.pi/agent/settings.json) without this repo's pi package has none of armarium-pi's gates: warn, never fail
 PI_PKG = {"pi/package.json": "{}"}
 def pi_settings(packages): return {".pi/agent/settings.json": json.dumps({"packages": packages})}
