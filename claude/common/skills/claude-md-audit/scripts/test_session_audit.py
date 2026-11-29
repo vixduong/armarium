@@ -67,6 +67,8 @@ check('main poll-only requests', m.get('poll_only') == 1, m.get('poll_only'))
 check('main REPL calls', m.get('repl') == 1, m.get('repl'))
 check('main plugin calls', m.get('plugin_calls') == {'context-mode': 1, 'cbm': 1}, m.get('plugin_calls'))
 check('main folds', m.get('folds') == 1, m.get('folds'))
+check('no repl_ call: repl_folds and repl_denials are 0', (m.get('repl_folds'), m.get('repl_denials'), s.get('repl_folds'), s.get('repl_denials')) == (0, 0, 0, 0),
+      (m.get('repl_folds'), m.get('repl_denials'), s.get('repl_folds'), s.get('repl_denials')))
 parts = m.get('usd_parts') or {}
 check('cost parts add up', parts and abs(sum(parts.values()) - m.get('usd', -1)) < 0.011, parts)
 check('subagent folds (a ctx_search pointer, a stored-output notice), no plugin calls', s.get('folds') == 2 and s.get('plugin_calls') == {}, (s.get('folds'), s.get('plugin_calls')))
@@ -83,9 +85,35 @@ check('hook system messages', any('no CBM daemon' in k for k in hm), hm)
 p = subprocess.run([sys.executable, '-I', SCRIPT, main], capture_output=True, text=True)
 check('text run exits 0', p.returncode == 0, p.stderr)
 check('text shows loaded files and fold follow-up', '/u/.nvm/CLAUDE.md' in p.stdout and 'folds' in p.stdout, p.stdout[-300:])
+check('text table has the repl_folds and repl_denials columns', 'repl_folds' in p.stdout and 'repl_denials' in p.stdout, p.stdout[-400:])
+
+# Code Mode's nested calls (ids starting repl_): one folded Bash result (also in toolUseResult), one denied Read, one folded
+# non-repl result, and the REPL event that copies the first result. Each repl_ call counts once, on its first or its repeated
+# user line. A real transcript marks a nested call's assistant line model '<synthetic>' (no usage), and a denial is an is_error
+# result: a successful Read that only quotes the denial text, or a denied Bash, is not a Read denial.
+DENIED = 'Error: /x/f.js: Permission denied for Read: context-mode: 22800-byte file, over the one-read limit'
+cm = os.path.join(d, 'cm.jsonl')
+folded = result('repl_1', FOLD)
+folded['toolUseResult'] = FOLD
+denied = result('repl_2', DENIED)
+denied['message']['content'][0]['is_error'] = True
+denied_bash = result('repl_3', DENIED)
+denied_bash['message']['content'][0]['is_error'] = True
+rows = [asst('c1', '<synthetic>', 'Bash', 'repl_1'), folded, asst('c2', '<synthetic>', 'Read', 'repl_2'), denied, denied,
+        asst('c3', 'claude-sonnet-5-5', 'Bash', 'b3'), result('b3', STORED),
+        asst('c4', 'claude-sonnet-5-5', 'REPL', 't4'), result('t4', 'repl_1 -> ' + FOLD),
+        asst('c5', '<synthetic>', 'Bash', 'repl_3'), denied_bash,
+        asst('c6', '<synthetic>', 'Read', 'repl_4'), result('repl_4', 'Permission denied for Read: context-mode: 48566-byte file, over the one-read limit (quoted)')]
+open(cm, 'w').write('\n'.join(json.dumps(r) for r in rows) + '\n')
+p = subprocess.run([sys.executable, '-I', SCRIPT, cm, '--json'], capture_output=True, text=True)
+c = json.loads(p.stdout)['agents'][0][2] if p.returncode == 0 else {}
+check('repl_folds counts a folded repl_ result once, not its REPL event copy or a non-repl fold', c.get('repl_folds') == 1, c.get('repl_folds'))
+check('repl_denials counts a denied repl_ Read once (two user lines), not a denied Bash or a successful Read quoting the text', c.get('repl_denials') == 1, c.get('repl_denials'))
+check('synthetic nested rows add no request', c.get('requests') == 2, c.get('requests'))
+check('folds still counts every folded result', c.get('folds') == 3, c.get('folds'))
 
 # A second transcript: two prompts, a Flow line, a skill before the first write, one real hook block (shown twice, as
-# Code Mode does) beside hook source that only quotes the word, a cold cache write after a long gap, and an Exit list.
+# Code Mode does) beside hook source that only quotes the word, and an Exit list.
 BLOCK = "Permission denied for Bash: PreToolUse:Bash hook error: [~/.claude/hooks/bash-ban-shell-writes]: BLOCKED: 'echo > f' writes a file from Bash."
 
 
@@ -155,8 +183,7 @@ m = data['agents'][0][2]
 bands = m.get('bands') or {}
 check('requests and cost per context band', bands.get('400-600k', [0])[0] == 1 and bands.get('<200k', [0])[0] == 10, bands)
 check('turn costs add up to the agent cost', abs(sum(x.get('usd', 0) for x in t) - m.get('usd', -1)) < 0.011, (t[0].get('usd'), t[1].get('usd'), m.get('usd')))
-cold = m.get('cold') or [{}]
-check('cold cache write with the gap before it', len(cold) == 1 and cold[0].get('tokens') == 150000 and cold[0].get('gap_min') == 89, cold)
+check('no cold cache write report in the json', 'cold' not in m, m.get('cold'))
 blocks = data['main'].get('blocks') or []
 check('one real hook block, counted once', len(blocks) == 1 and 'echo > f' in blocks[0] and data['main'].get('events', {}).get('hook_block') == 1, (blocks, data['main'].get('events')))
 check('severity counts from a subagent final message', data['agents'][1][2].get('sev') == {'P1': 2, 'HIGH': 1, 'MEDIUM': 1}, data['agents'][1][2].get('sev'))
@@ -166,4 +193,5 @@ check('--turns prints a row per prompt', p.returncode == 0 and '1.59' in p.stdou
 check('--exits prints the Exit lists', '✓ gate green' in p.stdout, p.stdout[-300:])
 p = subprocess.run([sys.executable, '-I', SCRIPT, two], capture_output=True, text=True, encoding='utf-8')
 check('default text: distinct hook blocks, bands, no Exit lists', 'hook blocks: 1' in p.stdout and '400-600k' in p.stdout and '✓ gate green' not in p.stdout, p.stdout[-400:])
+check('default text: no cold cache write lines', 'cold cache write' not in p.stdout, p.stdout[-400:])
 sys.exit(1 if fails else 0)

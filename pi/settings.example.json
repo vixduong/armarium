@@ -18,6 +18,7 @@
     "npm:pi-subagents",
     "npm:pi-web-access",
     "npm:pi-context-view",
+    "npm:pi-cc-extensions",
     "npm:context-mode",
     "git:github.com/blader/humanizer",
     "git:github.com/dmmulroy/pi-claude-cli",

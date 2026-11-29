@@ -168,6 +168,7 @@ A wayfinder + bug-fix session on 2026-11-19 in a private Spring workspace ($11.1
 |---|---|
 | `agents/codebase-memory.md`, `-auditor.md`, `-scout.md` | 0 calls in 254 local session transcripts |
 | `agents/tester.md`, `agents/evidence-auditor.md` | Issue #12: 0 calls in sessions 09dd1875 and 42fdba2c and in the 18 sessions of the lean-config-v1 kit, where every `Agent` call was `reviewer`. `explorer` stays |
+| The Cache hit check of `claude-md-audit` and the `cold cache write` lines of `session_audit.py` | The owner's choice, 2026-11-28: the check is replaced by "context-mode in Code Mode" (see the context-mode-pass kits below). The cost table keeps `cache_read` and `cache_wr` |
 
 ## Changed after the Floating Island eval
 
@@ -278,6 +279,15 @@ The kit ran the installed `CLAUDE.md` against a 48-line version, 9 opus sessions
 |---|---|---|---|
 | The installed file stays (`claude/common/CLAUDE.md`, `pi/AGENTS.md`) | Both arms passed all 15 checks in 3 of 3 runs, and every post-hoc review found 0 P1. The 9 lean sessions cost 37.62 USD against 54.97, but on the share-link task the lean median was 84% of the full one, over the 80% the rule asks for on every task | the kit's `results/summary.md` and `results/runs.tsv` | The Route table and the Code flow stay; the prunes are the next row and the new row under "## Removed" |
 | Small tier for prose and reports (Report and Writing rows, the `humanizer` sentence under the Route table) | Issue #4: two short reports and a one-sentence README edit each wrote ✗ for `reviewer` or `humanizer`; the step was skipped every time | 09dd1875 (one session); the thresholds were picked in session 3822f333 | `humanizer` is owed for over one paragraph of prose; a report's `reviewer` call for over 40 lines or more than one source. Each twin file grew 25 bytes, so the caps stay |
+
+## Changed after the context-mode-pass kits (2026-11-28)
+
+Two kits ran context-mode as installed (`on`) against a wrapper that lets a REPL script's own calls through (`pass`, `claude/common/bin/ctx-repl-pass.mjs`): 30 sonnet sessions on a small project and 36 on two large ones. Results: `~/projects/armarium-audits/evals/context-mode-pass-v1/results/summary.md` and `context-mode-pass-v2/results/summary.md`; each kit's `PLAN.md` holds the rule frozen before its runs.
+
+| Rule (where) | What happened | Evidence | Change |
+|---|---|---|---|
+| The pass stays off (`ctx-repl-pass.mjs`, `bin/update-plugins.py` step 2) | Issue #19: a fold or a Read denial on a script's `$` or `file()` call hands the script a pointer in place of the data. With the pass on, every run still passed its check and input tokens fell on 6 of 11 tasks (to 0.62× on a 19,226-file repository, where `on` took 17 folds and 2 denials in 3 runs), but both frozen rules say off: v1 on a control task at 1.28× tokens (a Stop-hook block, unrelated to the pass), v2 on a 1 MB file, where mean `peak` rose to 1.22× (one run of three returned what it had read) | both kits' `results/runs.tsv`; session 3822f333, where `file().text()` on a 7.3 KB kit plan returned the pointer and a `write()` put it in the file | The wrapper is installed and off; `ARMARIUM_CTX_REPL_PASS=1` turns it on. A pass for folds only, with the Read size limit kept, is not measured yet |
+| The audit checks context-mode in Code Mode (`claude-md-audit` Cost group; `session_audit.py`) | The audit had no count of what context-mode did to a script's calls; its Cache hit check is the row under "## Removed" | the same kits; `session_audit.py` on a kit run with one denied 1 MB Read prints `repl_denials` 1 | The script prints `repl_folds` and `repl_denials` per agent, in the table and in `--json`; the check reads what the script did after each one |
 
 ## Still open
 

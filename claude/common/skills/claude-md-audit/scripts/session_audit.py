@@ -5,12 +5,13 @@ Usage: python3 -I session_audit.py <session-id | path/to/<id>.jsonl> [--cwd-slug
 
 Reads <id>.jsonl plus <id>/subagents/*.jsonl (+ .meta.json). Prints:
   per agent: type, model, requests, tokens, cost in USD and its mix, first-request and peak
-    context (tokens sent), REPL calls, Poll-only requests, context-mode / CBM calls, folds received
+    context (tokens sent), REPL calls, Poll-only requests, context-mode / CBM calls, folds received,
+    repl_folds (Code Mode calls, id 'repl_', whose result holds a context-mode fold pointer), repl_denials (such Read calls
+    context-mode denied)
   main thread: Flow lines, Skill calls, Agent calls (type, model override, description),
     instruction files loaded (CLAUDE.md, memory) with size, hook system messages
   hook blocks (real and distinct), permission denials, context-mode folds, tool errors, resumes
-  main by context band, each cold cache write with the idle gap before it, and the findings (P0-P3, HIGH/MEDIUM/LOW)
-    each agent's final message labels
+  main by context band, and the findings (P0-P3, HIGH/MEDIUM/LOW) each agent's final message labels
   --turns: per prompt, its cost, context range, Poll-only requests, whether a Flow line came before the first tool call,
     and the skills called before the first write outside the scratchpad
   --exits: per prompt, the Done-when list its last reply ended on
@@ -22,7 +23,6 @@ Prices: per MTok, from the claude-api skill (2026-11). Update PRICES when they c
 """
 import glob, html, json, os, re, sys
 from collections import Counter
-from datetime import datetime
 
 PRICES = {  # input, output, cache read; cache write = input x 1.25 (5m) or x 2 (1h)
     'opus-5-5': (4.0, 20.0, 0.20), 'sonnet-5-5': (2.0, 10.0, 0.10),
@@ -34,6 +34,7 @@ PATTERNS = {
     'hook_fail': r'the hook failed|the hook did not finish',
     'fold': r'ctx_search\(',
 }
+DENIAL = re.compile(r'Permission denied for Read: context-mode|context-mode: [^"]*over the one-read limit')  # a Read context-mode refused
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', '..', '..', 'hooks'))  # ~/.claude/hooks, or claude/common/hooks in the repo
 from fold_formats import CTX_FOLD as FOLD  # the list write-fold-guard refuses; rtk folds are not context-mode's
 PLUGINS = {'mcp__plugin_context-mode_': 'context-mode', 'mcp__codebase-memory-mcp__': 'cbm'}
@@ -85,15 +86,10 @@ def context(u):
     return sum(u.get(k, 0) or 0 for k in ('input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens'))
 
 
-def minutes(a, b):
-    if not (a and b):
-        return None
-    return int((datetime.fromisoformat(b.replace('Z', '+00:00')) - datetime.fromisoformat(a.replace('Z', '+00:00'))).total_seconds() // 60)
-
-
 def usage(path):
     req, models, tools, plug, seen = {}, Counter(), {}, Counter(), set()
     folds = repl = 0
+    names, repl_text, repl_denied = {}, {}, set()  # tool id -> tool name; a repl_ call's result text by id and the ids context-mode denied, so a result seen twice counts once
     first = last = None
     final = ''
     for d in lines(path):
@@ -105,6 +101,16 @@ def usage(path):
         if d.get('type') == 'user' and isinstance(msg.get('content'), list):
             folds += sum(1 for x in msg['content'] if x.get('type') == 'tool_result'
                          and FOLD.search(json.dumps(x.get('content'), ensure_ascii=False)))
+            for x in msg['content']:
+                i = x.get('tool_use_id') or ''
+                if x.get('type') == 'tool_result' and i.startswith('repl_'):
+                    shown = json.dumps(x.get('content'), ensure_ascii=False)
+                    repl_text[i] = repl_text.get(i, '') + shown + json.dumps(d.get('toolUseResult'), ensure_ascii=False)
+                    if x.get('is_error') and DENIAL.search(shown):  # a denial is an error result; a successful Read may only quote the text
+                        repl_denied.add(i)
+        for x in msg.get('content') or [] if d.get('type') == 'assistant' else []:  # before the skip: a nested repl_ call's own line is '<synthetic>'
+            if x.get('type') == 'tool_use':
+                names[x['id']] = x['name']
         if d.get('type') != 'assistant' or msg.get('model') == '<synthetic>':
             continue
         m = short(msg.get('model'))
@@ -122,7 +128,7 @@ def usage(path):
             for pre, label in PLUGINS.items():
                 plug[label] += x['name'].startswith(pre)
     tot, parts = Counter(), Counter()
-    sizes, cold, prev = [], [], None
+    sizes = []
     bands = {b: [0, 0.0] for b in BANDS}
     for m, u, ts in req.values():
         size, c = context(u), cost(m, u)
@@ -130,10 +136,6 @@ def usage(path):
         band = bands[BANDS[sum(size >= edge for edge in (200_000, 400_000, 600_000))]]
         band[0] += 1
         band[1] += sum(c.values())
-        made = u.get('cache_creation_input_tokens', 0) or 0
-        if made >= 100_000 and made > (u.get('cache_read_input_tokens', 0) or 0):  # the cache had expired: the context is written again
-            cold.append({'at': (ts or '')[11:16], 'tokens': made, 'usd': round(c.get('cache_write', 0), 2), 'gap_min': minutes(prev, ts)})
-        prev = ts or prev
         for k in ('input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens'):
             tot[k] += u.get(k, 0) or 0
         parts.update(c)
@@ -159,8 +161,10 @@ def usage(path):
     return {'requests': len(req), 'models': dict(models), 'tokens': dict(tot), 'usd': round(sum(parts.values()), 2),
             'usd_parts': {k: round(v, 4) for k, v in parts.items()}, 'advisor_usd': round(parts['advisor'], 2),
             'ctx0': sizes[0] if sizes else 0, 'peak': max(sizes, default=0), 'repl': repl, 'folds': folds,
+            'repl_folds': sum(bool(FOLD.search(t)) for t in repl_text.values()),
+            'repl_denials': sum(names.get(i) == 'Read' for i in repl_denied),
             'poll_only': sum(1 for s in tools.values() if s == {'Poll'}), 'plugin_calls': {k: v for k, v in plug.items() if v},
-            'bands': {b: [n, round(usd, 2)] for b, (n, usd) in bands.items() if n}, 'cold': cold, 'sev': dict(Counter(SEV.findall(final))),
+            'bands': {b: [n, round(usd, 2)] for b, (n, usd) in bands.items() if n}, 'sev': dict(Counter(SEV.findall(final))),
             'span': f'{(first or "")[11:16]}-{(last or "")[11:16]}'}
 
 
@@ -273,13 +277,11 @@ def main():
               f'{tk.get("cache_creation_input_tokens", 0):9} {tk.get("output_tokens", 0):7} {u["usd"]:7.2f}  {u["span"]}')
     print(f'total usd {total:.2f}  mix: ' + ', '.join(f'{k} {v / (total or 1):.0%}' for k, v in parts.most_common()))
     print('main by context: ' + ', '.join(f'{b} {n} req {usd:.2f} usd' for b, (n, usd) in rows[0][2]['bands'].items()))
-    for c in rows[0][2]['cold']:
-        print(f'  cold cache write at {c["at"]}: {c["tokens"]} tokens, {c["usd"]:.2f} usd, {c["gap_min"]} min after the request before it')
-    print(f'\n{"agent":10} {"ctx0_k":>6} {"peak_k":>6} {"repl":>4} {"poll_only":>9} {"ctx_mode":>8} {"cbm":>4} {"folds":>5}  findings in the final message')
+    print(f'\n{"agent":10} {"ctx0_k":>6} {"peak_k":>6} {"repl":>4} {"poll_only":>9} {"ctx_mode":>8} {"cbm":>4} {"folds":>5} {"repl_folds":>10} {"repl_denials":>12}  findings in the final message')
     for a, _, u in rows:
         pc = u['plugin_calls']
         print(f'{a:10} {u["ctx0"] // 1000:6} {u["peak"] // 1000:6} {u["repl"]:4} {u["poll_only"]:9} '
-              f'{pc.get("context-mode", 0):8} {pc.get("cbm", 0):4} {u["folds"]:5}  ' + (' '.join(f'{k}:{v}' for k, v in u['sev'].items()) or '-'))
+              f'{pc.get("context-mode", 0):8} {pc.get("cbm", 0):4} {u["folds"]:5} {u["repl_folds"]:10} {u["repl_denials"]:12}  ' + (' '.join(f'{k}:{v}' for k, v in u['sev'].items()) or '-'))
     print('\nloaded:')
     for p, ty, n in mt['loaded']:
         print(f'  {ty or "?":8} {n:7} chars  {p}')
