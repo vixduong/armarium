@@ -289,6 +289,14 @@ Two kits ran context-mode as installed (`on`) against a wrapper that lets a REPL
 | The pass stays off (`ctx-repl-pass.mjs`, `bin/update-plugins.py` step 2) | Issue #19: a fold or a Read denial on a script's `$` or `file()` call hands the script a pointer in place of the data. With the pass on, every run still passed its check and input tokens fell on 6 of 11 tasks (to 0.62× on a 19,226-file repository, where `on` took 17 folds and 2 denials in 3 runs), but both frozen rules say off: v1 on a control task at 1.28× tokens (a Stop-hook block, unrelated to the pass), v2 on a 1 MB file, where mean `peak` rose to 1.22× (one run of three returned what it had read) | both kits' `results/runs.tsv`; session 3822f333, where `file().text()` on a 7.3 KB kit plan returned the pointer and a `write()` put it in the file | The wrapper is installed and off; `ARMARIUM_CTX_REPL_PASS=1` turns it on. A pass for folds only, with the Read size limit kept, is not measured yet |
 | The audit checks context-mode in Code Mode (`claude-md-audit` Cost group; `session_audit.py`) | The audit had no count of what context-mode did to a script's calls; its Cache hit check is the row under "## Removed" | the same kits; `session_audit.py` on a kit run with one denied 1 MB Read prints `repl_denials` 1 | The script prints `repl_folds` and `repl_denials` per agent, in the table and in `--json`; the check reads what the script did after each one |
 
+## Changed after the three-kit retro (2026-11-29)
+
+Three kits ran on 2026-11-29 (rules, skills ablation, big tasks; plan and results under `~/projects/armarium-audits/evals/`, `PLAN-next.md`). The session that ran them wrote its code in another repo than its cwd.
+
+| Rule (where) | What happened | Evidence | Change |
+|---|---|---|---|
+| Step 8 picks `security-review` by the diff's repo (`CLAUDE.md` Code flow 8; `hooks/reviewer-gate`) | The diff with untrusted input was in a second repo; the cwd had `origin/HEAD`, a clean tree and nothing ahead of it. The Stop hook asked for `security-review`, and the skill reviewed an empty diff | one session, 2026-11-29: the skill's input showed no file, no commit and no diff | The rule says "the cwd is the diff's repo"; the hook blocks a security-only `reviewer` only when cwd's tree is dirty or HEAD is ahead of `origin/HEAD`, which is what the skill reads |
+
 ## Still open
 
 Open findings are GitHub issues with the label `audit`: `gh issue list --repo vixduong/armarium-audits --label audit`. Every `/claude-md-audit` run re-checks them against its session (the "Open issues" check of the skill) and files its own one-session findings there.

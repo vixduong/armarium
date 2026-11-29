@@ -8,7 +8,7 @@
 # prompt (REPL write()/edit(), subagents, Bash), each file counted once at its larger figure.
 # shortcut: git counts a file's whole diff against HEAD and skips deletions, so earlier uncommitted edits to a file
 # touched this turn count too; snapshot numstat at UserPromptSubmit if that over-blocks.
-# Also step 8's security branch: a security-only reviewer prompt while `git rev-parse origin/HEAD` resolves in cwd and no
+# Also step 8's security branch: a security-only reviewer prompt while `git rev-parse origin/HEAD` resolves in cwd, cwd has work the skill can read and no
 # `security-review` call → block once, so the agent runs the skill instead of asserting origin/HEAD is missing.
 # A non-Small code diff whose turn names only prose rows (Agent docs, Writing, Report, ...) also needs the Code row, reviewed
 # or not: a generator or script inside a docs task gets no plan or red test otherwise.
@@ -136,8 +136,10 @@ try:
     origin_head = False
     if sec_reviewer and not sec_skill and data.get("cwd"):
         try:
-            origin_head = subprocess.run([which("git"), "-C", data["cwd"], "rev-parse", "--verify", "--quiet", "origin/HEAD"],
-                                         capture_output=True, timeout=3).returncode == 0
+            def git(*a): return subprocess.run([which("git"), "-C", data["cwd"], *a], capture_output=True, timeout=3)
+            # the skill reads cwd's branch against origin/HEAD: level with it and a clean tree → the diff is in another repo
+            origin_head = git("rev-parse", "--verify", "--quiet", "origin/HEAD").returncode == 0 and bool(
+                git("status", "--porcelain").stdout.strip() or git("rev-list", "-n", "1", "origin/HEAD..HEAD").stdout.strip())
         except (OSError, subprocess.SubprocessError):
             pass
 except Exception as e:  # a Stop hook never fails the turn; the stderr line tells a skipped check from a pass

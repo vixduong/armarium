@@ -78,6 +78,7 @@ if blocked(r): fails += 1; print("FAIL prose row, small code: %s" % (r,))
 def git(repo, *a): subprocess.run(["git", "-C", repo, *a], capture_output=True, check=True)
 def lines_file(path, n): open(path, "w").write("\n".join("y" for _ in range(n)) + "\n")
 T0 = "2026-01-01T00:00:00.000Z"  # the turn's prompt; files touched now are newer
+LATER = "2090-01-01T00:00:00.000Z"  # a prompt after every commit and file of the temp repos
 OLD = 1700000000  # 2023: an mtime before the prompt
 with tempfile.TemporaryDirectory() as repo:
     git(repo, "init", "-q"); git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base")
@@ -132,10 +133,13 @@ with tempfile.TemporaryDirectory() as repo:
 def sec_agent(): return {"type": "tool_use", "name": "Agent", "input": {"subagent_type": "reviewer", "prompt": "SECURITY-ONLY review of the diff"}}
 SEC_REPL = repl("await tools.Agent({subagent_type: 'reviewer', prompt: 'SECURITY-ONLY review of x.diff: authorization, IDOR'})")
 def general(p): return {"type": "tool_use", "name": "Agent", "input": {"subagent_type": "reviewer", "prompt": p}}
-with tempfile.TemporaryDirectory() as remote, tempfile.TemporaryDirectory() as plain:
-    for repo in (remote, plain):
-        git(repo, "init", "-q"); git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base")
-    git(remote, "update-ref", "refs/remotes/origin/main", "HEAD"); git(remote, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+with tempfile.TemporaryDirectory() as remote, tempfile.TemporaryDirectory() as plain, tempfile.TemporaryDirectory() as synced:
+    def commit(repo, m): git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", m)
+    for repo in (remote, plain, synced):
+        git(repo, "init", "-q"); commit(repo, "base")
+    for repo in (remote, synced):
+        git(repo, "update-ref", "refs/remotes/origin/main", "HEAD"); git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    commit(remote, "work")  # remote is one commit ahead of origin/HEAD: the skill has a diff to read; synced has none
     SEC_CASES = [  # (name, records, cwd, active, expect_block)
         ("security-only reviewer although origin/HEAD resolves", [asst(sec_agent()), asst(text("done"))], remote, False, True),
         ("security-only reviewer from REPL code", [asst(SEC_REPL), asst(text("done"))], remote, False, True),
@@ -147,6 +151,9 @@ with tempfile.TemporaryDirectory() as remote, tempfile.TemporaryDirectory() as p
         ("general reviewer from REPL mentions a security review", [asst(repl("await tools.Agent({subagent_type: 'reviewer', prompt: 'no security review needed'})")), asst(text("done"))], remote, False, False),
         ("stop hook already active", [asst(sec_agent())], remote, True, False),
         ("security reviewer of an earlier turn", [asst(sec_agent()), prompt("next"), asst(text("done"))], remote, False, False),
+        # the skill reads cwd's branch against origin/HEAD: with nothing ahead and a clean tree the diff is in another repo
+        ("a later turn reviews work committed earlier", [prompt("go", LATER), asst(sec_agent()), asst(text("done"))], remote, False, True),
+        ("cwd is level with origin/HEAD and clean", [asst(sec_agent()), asst(text("done"))], synced, False, False),
     ]
     for name, records, cwd, active, expect in SEC_CASES:
         r = run(records, active, cwd=cwd)
@@ -154,6 +161,9 @@ with tempfile.TemporaryDirectory() as remote, tempfile.TemporaryDirectory() as p
             fails += 1; print("FAIL %s: exit=%s out=%s" % (name, r[0], r[1]))
         elif expect and "`security-review`" not in r[1].get("reason", ""):
             fails += 1; print("FAIL %s: reason should name security-review: %s" % (name, r[1]))
+    lines_file(os.path.join(synced, "new.js"), 5)
+    r = run([asst(sec_agent()), asst(text("done"))], cwd=synced)
+    if not blocked(r): fails += 1; print("FAIL cwd level with origin/HEAD but with an uncommitted file: %s" % (r,))
 LIST_PROMPT = {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "next"}, {"type": "image", "source": {}}]}}
 r = run([asst(FLOW, write("/r/index.html", 250)), LIST_PROMPT, asst(FLOW), asst(text("done"))])
 if blocked(r): fails += 1; print("FAIL a prompt with an image starts a new turn: %s" % (r,))
