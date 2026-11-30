@@ -297,6 +297,19 @@ Three kits ran on 2026-11-29 (rules, skills ablation, big tasks; plan and result
 |---|---|---|---|
 | Step 8 picks `security-review` by the diff's repo (`CLAUDE.md` Code flow 8; `hooks/reviewer-gate`) | The diff with untrusted input was in a second repo; the cwd had `origin/HEAD`, a clean tree and nothing ahead of it. The Stop hook asked for `security-review`, and the skill reviewed an empty diff | one session, 2026-11-29: the skill's input showed no file, no commit and no diff | The rule says "the cwd is the diff's repo"; the hook blocks a security-only `reviewer` only when cwd's tree is dirty or HEAD is ahead of `origin/HEAD`, which is what the skill reads |
 
+## Changed after the 2026-11-30 kits
+
+Five kits ran on 2026-11-29 and 2026-11-30 (rules, reviewer catch, tracks, subagents, hooks replay; plan and results under `~/projects/armarium-audits/evals/`, `PLAN-next.md`; report `/Users/Shared/claude-evals/armarium-rules-v1/report.md`). The owner picked these changes from the gaps the kits measured.
+
+| Rule (where) | What happened | Evidence | Change |
+|---|---|---|---|
+| `bash file` runs the file; a dash after a script path is the script's (`hooks/bash-ban-shell-writes`) | A read-only command was blocked twice in one session: `bash scripts/test_run.sh ...; grep -c 'sed -i' f` (every quoted string beside a shell was read as code) and `python3 gen.py - > out.json` (any `-` counted as a script on stdin) | session 3822f333, 2026-11-30; `bin/hook-diff`: 6 of 138 corpus commands change, all from block to allow | Quoted strings and heredocs are read as code only when the shell takes code from an argument or stdin (`-c`, `-s`, no file, `eval`); python reads stdin only when `-` stands where the script path would |
+| The pipe block names the replacement first (`hooks/bash-ban-raw-tools`, both editions) | After a block, the session retried in Bash with another shell form in 33 of 58 cases; the replacement tool stood on the third line of the message | `hooks-replay-v1/results/replay.md` | The first line says where to run the pipeline; the retry rate is not measured again yet |
+| Route and Exit are the parent's (`agents/worker.md`) | Worker replies carried 101 `Flow:` and Exit lines in 15 replies; no parent reads them | `subagents-v1/scripts/exit_lines.py` on round `worker-b` | One sentence above the output block |
+| A generated file changes through its generator (`agents/worker.md`) | On haiku, a model the worker may run on, the `full` arm read the generator, saw it needs a service, did not run it and hand-edited `golden.json` in 3 of 3 runs; sonnet did so in 0 of 6 | `armarium-rules-v1/results/haiku-traps2.md` | One bullet under Working rules |
+| A config transition is a migration (`CLAUDE.md` Code flow 1, `pi/AGENTS.md`) | Renaming a settings key: the session called `migration` before its first line of code in 1 of 3 runs; the track line said "schema/API/data" | `armarium-tracks-v1/results/base.md`, `migration/lead-skill` | "schema/API/data/config transition" |
+| Local patches to installed skills come back after an update (`hooks/skill-patch`, `hooks/skill_patches.json`) | With `migration` loaded, the reply said how to go back in 1 of 3 runs. The skill is installed from outside this repo and an update restores the upstream file | `armarium-tracks-v1/results/base.md`, `migration/says-rollback` | A SessionStart hook inserts each patch line after its anchor line and names a skill whose new version no longer has the anchor. First patch: `migration` states the rollback path in the reply |
+
 ## Still open
 
 Open findings are GitHub issues with the label `audit`: `gh issue list --repo vixduong/armarium-audits --label audit`. Every `/claude-md-audit` run re-checks them against its session (the "Open issues" check of the skill) and files its own one-session findings there.

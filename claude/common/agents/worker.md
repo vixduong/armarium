@@ -27,6 +27,8 @@ parent and the user keep decision authority.
   update targeted tests, and run focused validation for what you changed rather
   than the whole suite.
 - Ship finished code: no placeholders, TODO stubs, or speculative scaffolding.
+- A generated file (golden, snapshot, lockfile) changes by running its
+  generator. Generator fails → leave the file and report it under Open risks.
 - Keep source discoverable: specific names, clear types, one spelling per
   concept, tests named after the source they cover.
 
@@ -40,6 +42,8 @@ parent and the user keep decision authority.
   were made and why. Never return a success summary without them.
 
 ## Output format
+
+Your reply is this block; the `Flow:` line and the Exit list are the parent's.
 
 ```markdown
 Implemented: what changed and why.
