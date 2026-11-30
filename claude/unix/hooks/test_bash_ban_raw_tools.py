@@ -31,5 +31,11 @@ check("grep x f | head_x", 0)
 check("cat f", 0)
 check("git log | head -5\ncat notes.txt", 0)  # the first line decides: a later line starting with cat is not the pipe's source
 check("\n  grep x f | head -5", 2)           # blank lines before the command do not hide it
+# The first line of the block message names the replacement: 33 of 58 blocked sessions retried in Bash (hooks-replay-v1, 2026-11-30).
+p = subprocess.run([BASH, HOOK], input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "grep x f | head -5"}}).encode(), capture_output=True, env=env)
+first = p.stderr.decode("utf-8", "replace").splitlines()[:1]
+ok = bool(first) and first[0].startswith("BLOCKED") and "ctx_execute" in first[0]
+fails += not ok
+print(("ok   " if ok else "FAIL ") + "pipe message: replacement on the first line", first)
 shutil.rmtree(home, ignore_errors=True)
 sys.exit(1 if fails else 0)

@@ -7,13 +7,8 @@
 # Self-test: python -I test_bash_ban_raw_tools.py
 import json, os, re, sys, time
 
-PIPE_MSG = """BLOCKED: '| tail'/'| head' pipeline. Output truncation not allowed - raw output still floods context before trim.
-
-REPLACE WITH mcp__plugin_context-mode_context-mode__ctx_execute:
-  language: "shell", code: "<the same pipeline>"
-
-Sandbox keeps the full output out of context; print only the answer.
-For ONE short command (<20 lines) drop the pipe - just run it raw."""
+PIPE_MSG = """BLOCKED: '| tail'/'| head' pipeline. Run the same pipeline in mcp__plugin_context-mode_context-mode__ctx_execute (language: "shell") and print only the answer.
+In a REPL script, drop the pipe and slice the lines in JS. Output under 20 lines: run the command without the pipe."""
 
 MSGS = [
     (r"^(cat|head|tail|Get-Content|gc|type)$", "BLOCKED '{0}'. Use the Read tool (absolute path + offset/limit), or ctx_execute(language:'shell') for big files."),

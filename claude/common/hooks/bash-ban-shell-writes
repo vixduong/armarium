@@ -202,6 +202,27 @@ def words(seg):
     return w
 
 
+def runs_file(args):
+    """True for `bash run.sh ..`: the code is in that file, so the command's quoted strings and heredocs are data."""
+    i = 0
+    while i < len(args) and args[i][:1] in ("-", "+"):
+        if re.match(r"^-[A-Za-z]*[cs]", args[i]):  # -c: the code is an argument; -s: it comes on stdin
+            return False
+        i += 2 if re.match(r"^[-+][A-Za-z]*[oO]$", args[i]) or args[i] in ("--rcfile", "--init-file") else 1  # -o pipefail, -euo pipefail
+    # a redirect first, or stdin under a file's name: no file, stdin is the code
+    return i < len(args) and not re.match(r"^[0-9]*[<>&]|^/dev/|^/proc/", args[i])
+
+
+def dash_first(args):
+    """True for `python3 -`: the script comes on stdin. In `python3 gen.py -` the dash is the script's argument."""
+    i = 0
+    while i < len(args) and args[i].startswith("-") and args[i] != "-":
+        if re.match(r"^-[A-Za-z]*[cm]$", args[i]):  # -c code, -m module: what follows is theirs
+            return False
+        i += 2 if args[i] in ("-W", "-X", "--check-hash-based-pycs") else 1
+    return args[i:i + 1] == ["-"]
+
+
 def check(command, depth=0):
     """Why the command writes a file, or None."""
     text, quoted, bodies, subs = lex(command)
@@ -230,7 +251,7 @@ def check(command, depth=0):
         head = os.path.basename(re.split(r"[<>)]", w[0])[0])  # done>f, (echo)>f: the word ends at the redirect or the )
         heredoc = bool(re.search(r"(?<!<)<<(?!<)", seg))
         args = [a for i, a in enumerate(w[1:]) if not a.startswith("<<<") and w[i] != "<<<"]  # without a here-string and its word
-        script_on_stdin = "-" in args or heredoc or ("<<<" in seg and not [a for a in args if not a.startswith("-")])
+        script_on_stdin = dash_first(args) or heredoc or ("<<<" in seg and not [a for a in args if not a.startswith("-")])
         if UNLOCK_NAME in seg:
             seen = True
             reads = head in READERS or (head == "git" and git_sub(w[1:]) in GIT_READS and not any(a.startswith("--output") for a in w))
@@ -265,9 +286,9 @@ def check(command, depth=0):
             return "'tee'"
         if re.match(r"^python[0-9.]*$", head) and script_on_stdin:
             return "a python script on stdin"
-        if head in SHELLS:
-            # shortcut: every quoted string and heredoc of a command that runs a shell is read as code, so a commit
-            # message beside `bash -c` in one command can block; split the command if that happens.
+        if head in SHELLS and (head == "eval" or not runs_file(w[1:])):
+            # shortcut: every quoted string and heredoc of a command that feeds code to a shell is read as code, so a
+            # commit message beside `bash -c` in one command can block; split the command if that happens.
             nested = quoted + bodies
     if named and not seen:
         return UNLOCK

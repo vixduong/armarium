@@ -72,6 +72,27 @@ BLOCK = [
     "# don't\necho hi > f",                 # an apostrophe in a comment opens no quote
     "echo $'a\\'' > f",                    # $'..' takes \' inside
     "echo hi > f; : " + "$(" * 1000,          # too deep to parse is blocked, not waved through
+    # a shell that takes its code from an argument or from stdin, whatever options stand before it
+    "bash -ec 'echo x > f'",
+    "bash -o pipefail -c 'echo x > f'",
+    "bash -s arg <<EOF\necho x > f\nEOF",
+    "bash -o pipefail <<EOF\necho x > f\nEOF",
+    "bash run.sh; sh -c 'echo x > f'",
+    "python3 -I -u - < script.py",
+    "python3 -X dev - <<< \"open('f','w')\"",
+    # found by the review of that change, 2026-11-30: an option cluster that takes a value, and stdin named as a file
+    "bash -eo pipefail -c 'echo x > f'",
+    "bash -euo pipefail <<EOF\necho x > f\nEOF",
+    "printf 'echo x > f' | bash -eo pipefail",
+    "bash -xO extglob -c 'echo x > f'",
+    "bash /dev/stdin <<'EOF'\necho x > f\nEOF",
+    "printf 'echo x > f' | bash /dev/stdin",
+    "bash /dev/fd/0 <<EOF\necho x > f\nEOF",
+    "zsh /proc/self/fd/0 <<EOF\necho x > f\nEOF",
+    "bash -x /dev/stdin <<< 'echo x > f'",
+    "printf \"open('f','w')\" | python3 --check-hash-based-pycs always -",
+    "bash /dev/fd/3 3<<'EOF'\necho x > f\nEOF",
+    "sh /dev/fd/0 <<< 'echo x > f'",
 ]
 ALLOW = [
     "ls -la",
@@ -119,6 +140,13 @@ ALLOW = [
     "echo \"$(date)\"",
     "echo hi 1>&2",
     "",
+    # blocked by mistake on 2026-11-30: `bash file` runs the file, so a quoted string beside it is data,
+    # and a dash after a script path is that script's argument
+    "bash scripts/test_run.sh > /tmp/t.log 2>&1; grep -c 'sed -i' cases.json",
+    "zsh -x run.sh \"echo x > f\"",
+    "bash run.sh <<EOF\necho x > f\nEOF",
+    "python3 -I -B scripts/gen_cases.py - > /tmp/cases.json 2>/tmp/err",
+    "python3 -m json.tool - ",
 ]
 
 # Read-only agents (agent_type in the hook input): no file written from Bash at all, log redirects included.

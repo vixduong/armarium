@@ -38,6 +38,7 @@ rc, err = gate("cat a.txt")
 check("cat message", "BLOCKED 'cat'. Use the Read tool" in err, True)
 rc, err = gate("grep x f | head -5")
 check("pipe block", (rc, "'| tail'/'| head' pipeline" in err), (2, True))
+check("pipe message: replacement on the first line", "ctx_execute" in (err.splitlines() or [""])[0], True)
 check("pipe after non-reader passes", gate("ls | head -3")[0], 0)
 # rtk resolves: readers defer to the rtk rewrite, the pipe rule still blocks
 check("reader with rtk", gate("cat a.txt", env=RESOLVED)[0], 0)
