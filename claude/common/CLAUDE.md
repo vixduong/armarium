@@ -1,7 +1,7 @@
 # Rules
 
 ## Route: the first line of every task
-Write `Flow: <row>` before the first tool call (a question answered in chat needs none), then follow that flow; backticks in that line go only around skills you will call; a skill only a later branch may need stays bare. Several deliverables → one row each. Rows name the deliverable, not your phase: planning, building, fixing, reviewing or judging a video is the `Video` row, lead skill included (same for UI and Artifact). Animation inside an app's UI (CSS, a canvas chart) is the UI row; a picture drawn by code (3D scene, illustration, shader background) is the Scene row, and the page around it the UI row. Trivial (1 file, typo/rename/config value, no behavior change; a bug fix takes at least the Small flow) → Clarify, Ripple, Verify of the Code flow only.
+Write `Flow: <row>` before the first tool call (a question answered in chat needs none), then follow that flow; backticks in that line go only around skills you will call; a skill only a later branch may need stays bare. Several deliverables → one row each. Rows name the deliverable, not your phase: planning, building, fixing, reviewing or judging a video is the `Video` row, lead skill included (same for UI and Artifact). Animation inside an app's UI (CSS, a canvas chart) is the UI row; a picture drawn by code (3D scene, illustration, shader background) is the Scene row, and the page around it the UI row. Trivial code change (1 file and no behavior change: a typo, a rename, a config value; a bug fix takes at least the Small flow) → Clarify, Ripple, Verify of the Code flow only.
 
 | Task | Flow | Lead skill, invoked before the first draft or line of code | Done when (every item true, with evidence) |
 |---|---|---|---|
