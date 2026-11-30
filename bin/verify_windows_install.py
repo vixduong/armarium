@@ -19,7 +19,7 @@ check("defaultMode kept", s.get("permissions", {}).get("defaultMode") == "auto")
 check("worktree.baseRef is fresh", s.get("worktree", {}).get("baseRef") == "fresh")
 check("statusLine runs statusline.py", s.get("statusLine", {}).get("command", "").endswith("/.claude/statusline.py"))
 start = [h["command"] for g in s.get("hooks", {}).get("SessionStart", []) for h in g["hooks"]]
-for want in ("hooks/armarium-links", "hooks/skill-model-invocable review-animations",  # new
+for want in ("hooks/armarium-links", "hooks/skill-model-invocable review-animations", "hooks/skill-patch",  # new
              "hooks/memory_repo_symlink.py", "hooks/cbm_session_reminder.py", "hooks/codemode_ponytail_band.py"):  # kept
     check("SessionStart runs " + want, any(c.endswith(want) or want + " " in c for c in start))
 check("armarium-links runs first", bool(start) and start[0].endswith("hooks/armarium-links"))
@@ -32,7 +32,8 @@ for p in sorted(paths):
     check("exists " + p.split("/.claude/")[1], os.path.exists(p))
 
 # installed files
-for f in ("hooks/armarium-links", "hooks/skill-model-invocable", "hooks/test_armarium_links.py", "hooks/test_skill_model_invocable.py"):
+for f in ("hooks/armarium-links", "hooks/skill-model-invocable", "hooks/skill-patch", "hooks/skill_patches.json",
+          "hooks/test_armarium_links.py", "hooks/test_skill_model_invocable.py", "hooks/test_skill_patch.py"):
     check("installed " + f, os.path.isfile(os.path.join(DOT, f)))
 md = open(os.path.join(DOT, "CLAUDE.md"), encoding="utf-8").read()
 check("CLAUDE.md: no zsh line", "Shell is zsh" not in md)

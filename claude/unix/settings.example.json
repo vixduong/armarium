@@ -116,6 +116,11 @@
           },
           {
             "type": "command",
+            "command": "~/.claude/hooks/skill-patch",
+            "timeout": 10
+          },
+          {
+            "type": "command",
             "command": "~/.claude/hooks/cbm-session-reminder",
             "timeout": 10
           },

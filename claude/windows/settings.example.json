@@ -136,6 +136,14 @@
             "type": "command",
             "command": "C:/Users/YOU/AppData/Roaming/uv/data/python/cpython-3.13-windows-x86_64-none/python.exe",
             "args": [
+              "C:/Users/YOU/.claude/hooks/skill-patch"
+            ],
+            "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "C:/Users/YOU/AppData/Roaming/uv/data/python/cpython-3.13-windows-x86_64-none/python.exe",
+            "args": [
               "C:/Users/YOU/.claude/hooks/cbm_session_reminder.py"
             ],
             "timeout": 30

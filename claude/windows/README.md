@@ -12,7 +12,7 @@
 | `hooks/memory_repo_symlink.py` | `hooks/memory-repo-symlink` (a junction, so no admin rights are needed) |
 | `hooks/codemode_ponytail_band.py` | `hooks/codemode-ponytail-band`; its self-test is `claude/common/hooks/test_codemode_ponytail_band.py`, which runs this port on Windows |
 
-`agent-no-downgrade`, `bash-ban-shell-writes`, `flow-skill-check`, `reviewer-gate`, `write-fold-guard`, `skill-model-invocable` and `armarium-links` are Python and run as they are, called with `python.exe`. The ones that start `git` find it with `path_only.py`, which reads only the absolute PATH entries, because Windows would otherwise run a `git.exe` from the project folder.
+`agent-no-downgrade`, `bash-ban-shell-writes`, `flow-skill-check`, `reviewer-gate`, `write-fold-guard`, `skill-model-invocable`, `skill-patch` and `armarium-links` are Python and run as they are, called with `python.exe`. The ones that start `git` find it with `path_only.py`, which reads only the absolute PATH entries, because Windows would otherwise run a `git.exe` from the project folder.
 
 ## Install
 
@@ -27,7 +27,7 @@ Then merge `settings.example.json` into `~\.claude\settings.json` by hand, repla
 
 ## Requirements
 
-Python 3 (the hooks call it by full path; the status line and the self-tests call `python` on PATH), Claude Code 2.1.139 or later (added hook `args`; an older one cannot run these hooks), Git for Windows with `git` on the Windows PATH (the Bash tool; exec-form hooks get Claude Code's PATH, not Git Bash's), `rtk` (`winget install rtk-ai.rtk`), and optionally `codebase-memory-mcp`. `run_cli_hook.py` also looks in `~\.local\bin`, `~\.cargo\bin`, `%APPDATA%\npm`, scoop shims and the WinGet links folder. Self-tests: `python -I ~\.claude\hooks\test_agent_no_downgrade.py`, `test_bash_ban_shell_writes.py`, `test_codemode_ponytail_band.py`, `test_flow_skill_check.py`, `test_reviewer_gate.py`, `test_skill_model_invocable.py`, `test_armarium_links.py`, `test_bash_ban_raw_tools.py`, `test_cbm_session_reminder.py`, `test_memory_repo_symlink.py`, `test_run_cli_hook.py`, `test_bash_gate.py` and `test_statusline.py`. `armarium-links` stays silent after `install.ps1`, which copies rather than links. `test_armarium_links.py` creates symlinks, which Windows allows only with Developer Mode on or from an elevated shell.
+Python 3 (the hooks call it by full path; the status line and the self-tests call `python` on PATH), Claude Code 2.1.139 or later (added hook `args`; an older one cannot run these hooks), Git for Windows with `git` on the Windows PATH (the Bash tool; exec-form hooks get Claude Code's PATH, not Git Bash's), `rtk` (`winget install rtk-ai.rtk`), and optionally `codebase-memory-mcp`. `run_cli_hook.py` also looks in `~\.local\bin`, `~\.cargo\bin`, `%APPDATA%\npm`, scoop shims and the WinGet links folder. Self-tests: `python -I ~\.claude\hooks\test_agent_no_downgrade.py`, `test_bash_ban_shell_writes.py`, `test_codemode_ponytail_band.py`, `test_flow_skill_check.py`, `test_reviewer_gate.py`, `test_skill_model_invocable.py`, `test_skill_patch.py`, `test_armarium_links.py`, `test_bash_ban_raw_tools.py`, `test_cbm_session_reminder.py`, `test_memory_repo_symlink.py`, `test_run_cli_hook.py`, `test_bash_gate.py` and `test_statusline.py`. `armarium-links` stays silent after `install.ps1`, which copies rather than links. `test_armarium_links.py` creates symlinks, which Windows allows only with Developer Mode on or from an elevated shell.
 
 ## Known gaps
 
