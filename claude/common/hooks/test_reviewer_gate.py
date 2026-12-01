@@ -197,6 +197,25 @@ with tempfile.TemporaryDirectory() as base:
     for d in plains: os.makedirs(d)
     r = run([prompt("go", T0), asst(FLOW, *(write(os.path.join(d, "a.js"), 5) for d in plains), write(os.path.join(other, "a.js"), 250)), asst(text("done"))], cwd=repo)
     if blocked(r): fails += 1; print("FAIL #26 the ninth directory outside the roots is not looked up: %s" % (r,))
+    # only the judged turn's paths are looked up: eight scratch directories of an earlier turn do not use up the cap
+    r = run([prompt("old", T0), asst(FLOW, *(write(os.path.join(d, "a.js"), 5) for d in plains)), prompt("go", T0),
+             asst(FLOW, write(os.path.join(other, "a.js"), 250)), asst(text("done"))], cwd=repo)
+    if not blocked(r): fails += 1; print("FAIL #26 directories of an earlier turn do not count against the cap: %s" % (r,))
+    # an outside Write that turns out to be in a repo is an edit before a later review, an inside one is the same
+    r = run([prompt("go", T0), asst(FLOW, write(os.path.join(other, "a.js"), 250)), asst(agent("reviewer")), asst(text("done"))], cwd=repo)
+    if blocked(r): fails += 1; print("FAIL #26 second repo Write then review: reviewed: %s" % (r,))
+    r = run([prompt("go", T0), asst(FLOW, agent("reviewer")), asst(write(os.path.join(other, "a.js"), 250)), asst(text("done"))], cwd=repo)
+    if not blocked(r): fails += 1; print("FAIL #26 a review before the only second repo Write does not count: %s" % (r,))
+    r = run([prompt("go", T0), asst(FLOW, write(os.path.join(plain, "a.js"), 250), agent("reviewer"), write(os.path.join(other, "a.js"), 250)), asst(text("done"))], cwd=repo)
+    if not blocked(r): fails += 1; print("FAIL #26 a review after a plain-dir Write only, before the repo Write, does not count: %s" % (r,))
+    try:
+        os.symlink(other, os.path.join(scratch, "hooks"))
+    except OSError as e:
+        if getattr(e, "winerror", None) != 1314: raise
+        print("skip symlink into a repo: Windows allows symlinks only with Developer Mode or elevated")
+    else:
+        r = run([prompt("go", T0), asst(FLOW, write(os.path.join(scratch, "hooks", "h.py"), 250)), asst(text("done"))], cwd=repo)
+        if not blocked(r): fails += 1; print("FAIL #26 a Write through a symlink into a repo counts: %s" % (r,))
     r = run([prompt("go", T0), asst(FLOW, write(os.path.join(repo, "a.js"), 250)), asst(text("done"))], cwd=os.path.join(repo, "sub"))
     if not blocked(r): fails += 1; print("FAIL cwd in a subdirectory: the whole repo counts: %s" % (r,))
     r = run([prompt("go", T0), asst(FLOW, write("rel.js", 250)), asst(text("done"))], cwd=repo)

@@ -8,6 +8,7 @@
 # (a cd can move cwd out of the project): files changed since the turn's
 # prompt (REPL write()/edit(), subagents, Bash), each file counted once at its larger figure. A transcript path outside those
 # trees counts when its directory lies in another git work tree (a second repo); in none (scratchpad, /tmp) it does not (#26).
+# Paths are resolved through symlinks first, so a Write through a link into a repo (the ~/.claude entries) counts.
 # shortcut: git counts a file's whole diff against HEAD and skips deletions, so earlier uncommitted edits to a file
 # touched this turn count too; snapshot numstat at UserPromptSubmit if that over-blocks.
 # Also step 8's security branch: a security-only reviewer prompt while `git rev-parse origin/HEAD` resolves in cwd, cwd has work the skill can read and no
@@ -55,7 +56,7 @@ def inside(roots, p):
             return False
     return roots is None or any(map(under, roots))
 
-outside_dirs = {}  # directory outside the roots → whether it lies in a git work tree; at most 8 lookups a run
+outside_dirs = {}  # directory outside the roots → whether it lies in a git work tree; at most 8 lookups a run (one turn's paths)
 
 def in_a_repo(p):
     """Whether file p, outside the roots, lies in some git work tree (a second repo the session edits); a git error or timeout says no."""
@@ -109,6 +110,7 @@ try:
     roots = scope(data.get("cwd"))  # a Write to the scratchpad or /tmp is not the turn's code (issue #26)
     per_file, flow, reviewed, since, rows = {}, False, False, None, []
     after_edit = False  # whether a transcript edit of this turn preceded a review
+    outside, reviews = [], 0  # this turn's Write/Edit paths outside the roots: (path, lines, reviews before it); looked up after the loop
     sec_reviewer = sec_skill = False  # step 8: `git rev-parse origin/HEAD` succeeds → `security-review`, not a security-only reviewer
     with open(data.get("transcript_path") or "", encoding="utf-8") as f:
         for line in f:
@@ -125,6 +127,7 @@ try:
                 if typed and not r.get("isMeta") and (r.get("origin") or {}).get("kind", "human") == "human":
                     per_file, flow, reviewed, rows = {}, False, False, []  # a new prompt starts a new turn
                     after_edit = False
+                    outside, reviews = [], 0
                     sec_reviewer = sec_skill = False
                     try:
                         since = datetime.fromisoformat(r["timestamp"].replace("Z", "+00:00")).timestamp()
@@ -147,7 +150,8 @@ try:
                     n = lines(inp.get("content")) if name == "Write" else sum(
                         lines(e.get("old_string")) + lines(e.get("new_string")) for e in (inp.get("edits") or [inp]))
                     path = key(os.path.join(data.get("cwd") or "", path)) if path else path
-                    if path and not inside(roots, path) and not in_a_repo(path):
+                    if path and not inside(roots, path):
+                        outside.append((path, n, reviews))
                         continue
                     per_file[path] = per_file.get(path, 0) + n
                 elif name in ("Agent", "Task") and inp.get("subagent_type") == "reviewer":
@@ -167,6 +171,11 @@ try:
                         or (name == "Skill" and str(inp.get("skill", "")).split(":")[-1] == "code-review")
                         or (name not in ("Write", "Edit", "MultiEdit", "Agent", "Task", "Skill") and REVIEW_IN_CODE.search(str(inp.get("code", ""))))):
                     after_edit = after_edit or bool(per_file)  # this block is a review: had an edit come before it?
+                    reviews += 1
+    for path, n, before in outside:  # git starts only for the judged turn's paths
+        if in_a_repo(path):
+            per_file[path] = per_file.get(path, 0) + n
+            after_edit = after_edit or reviews > before  # a review came after this edit, as for an inside path
     in_transcript, all_seen = set(per_file), True  # all_seen: every edit of the turn is a Write/Edit the transcript shows
     if flow and since is not None and trees(data.get("cwd")):
         try:
