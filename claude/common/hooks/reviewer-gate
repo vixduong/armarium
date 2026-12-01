@@ -6,7 +6,8 @@
 # stop_hook_active lets the retry through, so the agent runs the review instead of only listing it as ✗.
 # Counts Write/Edit/MultiEdit inputs of the transcript, plus what git sees in the work trees of cwd and of CLAUDE_PROJECT_DIR
 # (a cd can move cwd out of the project): files changed since the turn's
-# prompt (REPL write()/edit(), subagents, Bash), each file counted once at its larger figure.
+# prompt (REPL write()/edit(), subagents, Bash), each file counted once at its larger figure. A transcript path outside those
+# trees counts when its directory lies in another git work tree (a second repo); in none (scratchpad, /tmp) it does not (#26).
 # shortcut: git counts a file's whole diff against HEAD and skips deletions, so earlier uncommitted edits to a file
 # touched this turn count too; snapshot numstat at UserPromptSubmit if that over-blocks.
 # Also step 8's security branch: a security-only reviewer prompt while `git rev-parse origin/HEAD` resolves in cwd, cwd has work the skill can read and no
@@ -54,6 +55,21 @@ def inside(roots, p):
             return False
     return roots is None or any(map(under, roots))
 
+outside_dirs = {}  # directory outside the roots → whether it lies in a git work tree; at most 8 lookups a run
+
+def in_a_repo(p):
+    """Whether file p, outside the roots, lies in some git work tree (a second repo the session edits); a git error or timeout says no."""
+    d = os.path.dirname(p)
+    while not os.path.isdir(d) and os.path.dirname(d) != d:
+        d = os.path.dirname(d)  # the Write may create the directory
+    if d not in outside_dirs and len(outside_dirs) < 8:
+        try:
+            outside_dirs[d] = bool(toplevel(d))
+        except (OSError, subprocess.SubprocessError):
+            outside_dirs[d] = False
+    return outside_dirs.get(d, False)
+
+# shortcut: a second repo is seen through the transcript's Write/Edit only, a git scan of it would count other sessions' files; scan it when REPL or subagent edits there go unreviewed
 def git_changes(cwd, since):
     """({key(path): changed lines}, complete) for non-doc files in cwd's work tree modified at or after `since` (epoch s).
     complete is False when the scan stopped early, the turn being past Small already."""
@@ -131,7 +147,7 @@ try:
                     n = lines(inp.get("content")) if name == "Write" else sum(
                         lines(e.get("old_string")) + lines(e.get("new_string")) for e in (inp.get("edits") or [inp]))
                     path = key(os.path.join(data.get("cwd") or "", path)) if path else path
-                    if path and not inside(roots, path):
+                    if path and not inside(roots, path) and not in_a_repo(path):
                         continue
                     per_file[path] = per_file.get(path, 0) + n
                 elif name in ("Agent", "Task") and inp.get("subagent_type") == "reviewer":

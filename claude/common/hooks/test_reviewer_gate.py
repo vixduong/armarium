@@ -171,8 +171,9 @@ if blocked(r): fails += 1; print("FAIL a prompt with an image starts a new turn:
 # Issue #26: a Write or Edit outside cwd's repo (the session scratchpad, /tmp) is not this turn's code.
 REPORT = text("Flow: Report (hook audit) → Deliverable flow")
 with tempfile.TemporaryDirectory() as base:
-    repo, scratch, sibling, plain = (os.path.join(base, n) for n in ("armarium", "scratchpad", "armarium-pi", "plain"))
-    for d in (repo, scratch, sibling, plain, os.path.join(repo, "sub")): os.makedirs(d)
+    repo, scratch, sibling, plain, other = (os.path.join(base, n) for n in ("armarium", "scratchpad", "armarium-pi", "plain", "other"))
+    for d in (repo, scratch, sibling, plain, other, os.path.join(repo, "sub")): os.makedirs(d)  # sibling stays a plain dir: its row tests the name-prefix match
+    git(other, "init", "-q")  # a second repo beside cwd's
     git(repo, "init", "-q"); git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base")
     scripts = [write(os.path.join(scratch, "s%d.py" % i), 40) for i in range(3)]
     r = run([prompt("audit", T0), asst(REPORT, *scripts), asst(text("done"))], cwd=repo)
@@ -183,6 +184,19 @@ with tempfile.TemporaryDirectory() as base:
     os.remove(os.path.join(repo, "x.py"))
     r = run([prompt("go", T0), asst(FLOW, write(os.path.join(sibling, "a.js"), 250)), asst(text("done"))], cwd=repo)
     if blocked(r): fails += 1; print("FAIL a sibling dir whose name starts with the repo's is outside it: %s" % (r,))
+    # a second repo: code written there counts, as long as the file's directory lies in some work tree
+    r = run([prompt("go", T0), asst(FLOW, write(os.path.join(other, "a.js"), 250)), asst(text("done"))], cwd=repo)
+    if not blocked(r): fails += 1; print("FAIL #26 a Write in a second git repo counts: %s" % (r,))
+    r = run([prompt("go", T0), asst(FLOW, write(os.path.join(other, "new", "deep", "a.js"), 250)), asst(text("done"))], cwd=repo)
+    if not blocked(r): fails += 1; print("FAIL #26 a Write in a not yet created directory of a second repo counts: %s" % (r,))
+    r = run([prompt("go", T0), asst(FLOW, write(os.path.join(other, "a.js"), 250)), asst(agent("reviewer")), asst(text("done"))], cwd=repo)
+    if blocked(r): fails += 1; print("FAIL #26 a second repo's Write is reviewed: %s" % (r,))
+    r = run([prompt("go", T0), asst(FLOW, write(os.path.join(plain, "a.js"), 250)), asst(text("done"))], cwd=repo)
+    if blocked(r): fails += 1; print("FAIL #26 a Write in a plain directory outside the repo stays uncounted: %s" % (r,))
+    plains = [os.path.join(scratch, "d%d" % i) for i in range(8)]
+    for d in plains: os.makedirs(d)
+    r = run([prompt("go", T0), asst(FLOW, *(write(os.path.join(d, "a.js"), 5) for d in plains), write(os.path.join(other, "a.js"), 250)), asst(text("done"))], cwd=repo)
+    if blocked(r): fails += 1; print("FAIL #26 the ninth directory outside the roots is not looked up: %s" % (r,))
     r = run([prompt("go", T0), asst(FLOW, write(os.path.join(repo, "a.js"), 250)), asst(text("done"))], cwd=os.path.join(repo, "sub"))
     if not blocked(r): fails += 1; print("FAIL cwd in a subdirectory: the whole repo counts: %s" % (r,))
     r = run([prompt("go", T0), asst(FLOW, write("rel.js", 250)), asst(text("done"))], cwd=repo)
