@@ -18,7 +18,7 @@ def git(repo, *a):
                           text=True, env=ENV).stdout
 
 
-repo = tempfile.mkdtemp()
+repo = os.path.realpath(tempfile.mkdtemp())  # the long form git prints: mkdtemp can return an 8.3 name (RUNNER~1) on Windows
 with open(os.path.join(repo, "a.txt"), "w", newline="\n") as f:
     f.write("one\n")
 git(repo, "init", "-q"); git(repo, "add", "."); git(repo, "commit", "-q", "-m", "base")

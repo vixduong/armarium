@@ -44,7 +44,7 @@ for top in sorted(t for t in tops if os.path.isdir(os.path.join(DOT, t)) and not
         for name in dirnames + filenames:
             p = os.path.join(dirpath, name)
             if os.path.islink(p) and not os.path.exists(p) and os.path.realpath(  # resolves what of the path is left
-                    os.path.join(dirpath, os.readlink(p))).startswith(src_dir + os.sep):
+                    os.path.join(dirpath, os.readlink(p).replace("\\\\?\\", "", 1))).startswith(src_dir + os.sep):  # Windows readlink gives \\?\C:\..., which realpath keeps for a missing file
                 broken.append(os.path.relpath(p, DOT).replace(os.sep, "/"))
 
 if linked or stale or broken:
