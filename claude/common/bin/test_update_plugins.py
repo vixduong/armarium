@@ -6,6 +6,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WRAPPER = os.path.join(HERE, "ctx-repl-pass.mjs")
 UPDATE = os.path.join(HERE, "update-plugins.py")
 NODE = shutil.which("node")
+if not NODE:  # both scripts run context-mode's hooks with node; without it there is nothing to run them on
+    print("skip: node not on PATH"); sys.exit(0)
 
 fails = 0
 TMPS = []

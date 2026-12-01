@@ -4,7 +4,8 @@
 # least one of those edits existed: a review that ran before all of them (a plan review) does not count, where the
 # transcript shows every edit; with edits only git sees (REPL, subagents, Bash) the order is unknown and it counts. Blocks once;
 # stop_hook_active lets the retry through, so the agent runs the review instead of only listing it as ✗.
-# Counts Write/Edit/MultiEdit inputs of the transcript, plus what git sees in cwd: files changed since the turn's
+# Counts Write/Edit/MultiEdit inputs of the transcript, plus what git sees in the work trees of cwd and of CLAUDE_PROJECT_DIR
+# (a cd can move cwd out of the project): files changed since the turn's
 # prompt (REPL write()/edit(), subagents, Bash), each file counted once at its larger figure.
 # shortcut: git counts a file's whole diff against HEAD and skips deletions, so earlier uncommitted edits to a file
 # touched this turn count too; snapshot numstat at UserPromptSubmit if that over-blocks.
@@ -28,12 +29,15 @@ def lines(s): return len(str(s or "").splitlines())
 
 def key(p): return os.path.normcase(os.path.realpath(p))  # git and transcript agree (macOS /private/var, Windows slashes)
 
+def trees(cwd):
+    """The folders whose work trees hold this turn's code: cwd and the project dir Claude Code started in."""
+    return [d for d in (cwd, os.environ.get("CLAUDE_PROJECT_DIR")) if d]
+
 def scope(cwd):
-    """key() of the tree whose files are this turn's code: cwd's work tree, else cwd; None (every path counts) when unknown."""
-    if not cwd:
-        return None
+    """key()s of the trees whose files are this turn's code: the work trees of trees(cwd), else cwd (a scratchpad cwd beside
+    a project repo is not code, #26); None (every path counts) when unknown."""
     try:
-        return key(toplevel(cwd) or cwd)
+        return sorted({key(t) for t in map(toplevel, trees(cwd)) if t}) or ([key(cwd)] if cwd else None)
     except Exception:  # no git, a timeout: count every path, as before
         return None
 
@@ -42,11 +46,13 @@ def toplevel(cwd):
     """cwd's work tree root as git prints it, "" outside one. Cached: scope() and git_changes() both need it (~50 ms a git start)."""
     return subprocess.run([which("git"), "-C", cwd, "rev-parse", "--show-toplevel"], capture_output=True, timeout=3).stdout.decode("utf-8", "replace").strip()
 
-def inside(root, p):
-    try:
-        return root is None or os.path.commonpath([root, p]) == root  # armarium-pi is not under armarium
-    except ValueError:  # another drive on Windows
-        return False
+def inside(roots, p):
+    def under(root):
+        try:
+            return os.path.commonpath([root, p]) == root  # armarium-pi is not under armarium
+        except ValueError:  # another drive on Windows
+            return False
+    return roots is None or any(map(under, roots))
 
 def git_changes(cwd, since):
     """({key(path): changed lines}, complete) for non-doc files in cwd's work tree modified at or after `since` (epoch s).
@@ -84,7 +90,7 @@ try:
     data = json.loads(sys.stdin.buffer.read().decode("utf-8"))
     if data.get("stop_hook_active"):
         sys.exit(0)
-    root = scope(data.get("cwd"))  # a Write to the scratchpad or /tmp is not the turn's code (issue #26)
+    roots = scope(data.get("cwd"))  # a Write to the scratchpad or /tmp is not the turn's code (issue #26)
     per_file, flow, reviewed, since, rows = {}, False, False, None, []
     after_edit = False  # whether a transcript edit of this turn preceded a review
     sec_reviewer = sec_skill = False  # step 8: `git rev-parse origin/HEAD` succeeds → `security-review`, not a security-only reviewer
@@ -125,7 +131,7 @@ try:
                     n = lines(inp.get("content")) if name == "Write" else sum(
                         lines(e.get("old_string")) + lines(e.get("new_string")) for e in (inp.get("edits") or [inp]))
                     path = key(os.path.join(data.get("cwd") or "", path)) if path else path
-                    if path and not inside(root, path):
+                    if path and not inside(roots, path):
                         continue
                     per_file[path] = per_file.get(path, 0) + n
                 elif name in ("Agent", "Task") and inp.get("subagent_type") == "reviewer":
@@ -146,9 +152,16 @@ try:
                         or (name not in ("Write", "Edit", "MultiEdit", "Agent", "Task", "Skill") and REVIEW_IN_CODE.search(str(inp.get("code", ""))))):
                     after_edit = after_edit or bool(per_file)  # this block is a review: had an edit come before it?
     in_transcript, all_seen = set(per_file), True  # all_seen: every edit of the turn is a Write/Edit the transcript shows
-    if flow and since is not None and data.get("cwd"):
+    if flow and since is not None and trees(data.get("cwd")):
         try:
-            changes, complete = git_changes(data["cwd"], since - 1)
+            changes, complete, seen = {}, True, set()
+            for d in trees(data.get("cwd")):  # cwd and the project dir; one scan when they share a work tree
+                top = toplevel(d)
+                if top and key(top) not in seen:
+                    seen.add(key(top))
+                    found, whole = git_changes(d, since - 1)
+                    changes.update(found)
+                    complete = complete and whole
             all_seen = complete and all(path in in_transcript for path in changes)
             for path, n in changes.items():
                 per_file[path] = max(per_file.get(path, 0), n)

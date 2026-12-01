@@ -10,13 +10,14 @@
 # shortcut: a pattern check on the command text, so a variable, a glob, a script file or another language gets past it;
 # it catches the habit, not an agent that works at evading it. Upgrade to a sandbox if one is seen doing that.
 # Self-test: python3 -I ~/.claude/hooks/test_bash_ban_shell_writes.py
-import json, os, re, sys, time
+import base64, json, os, re, sys, time
 
 try:
     data = json.load(sys.stdin)
 except Exception:
     sys.exit(0)  # malformed input must not block work
-if data.get("tool_name") != "Bash":
+tool = data.get("tool_name")
+if tool not in ("Bash", "PowerShell"):
     sys.exit(0)
 # agent_type is set when the call comes from a subagent. These agents are read-only by their .md; Bash is
 # their only write path, so no file write is allowed, log redirects and the unlock file included.
@@ -305,8 +306,128 @@ def check(command, depth=0):
     return None
 
 
+# PowerShell (the Windows matcher is Bash|PowerShell): the same writes in its syntax. Names match in any case.
+# shortcut: a pattern check, like the Bash one: a path or a command built from variables, splatting, Invoke-Expression,
+# Export-*/Set-Item and a "$( )" inside a double-quoted string get past; add the form here when one shows up.
+PS_WRITERS = {"echo", "write", "write-output", "cat", "gc", "get-content", "type", "_str_"}  # plus $variables
+PS_PROVIDER = re.compile(r"^(?:env|hkcu|hklm|variable|function|alias|cert|wsman):", re.I)  # not a file
+PS_PATH = ("-path", "-literalpath", "-lp", "-pspath", "-filepath")
+SC_EXE = {"query", "queryex", "qc", "qdescription", "qfailure", "start", "stop", "pause", "continue", "config", "create",
+          "delete", "description", "failure", "sdshow"}  # sc.exe, which pwsh 7 runs for sc; Windows PowerShell's sc is Set-Content
+PS_DOTNET = re.compile(r"\[(?:system\.)?io\.file\]::(?:write|append|create|openwrite)|new-object\s+(?:-typename\s+)?(?:system\.)?io\.(?:streamwriter|filestream)", re.I)
+
+
+def ps_lex(s):
+    """(text, strings): each string and here-string becomes the word _str_ (its text kept in strings), comments go,
+    a backtick escape becomes _ (backtick-newline joins lines). A backslash is a plain character in PowerShell."""
+    out, strings, i, n = [], [], 0, len(s)
+    while i < n:
+        c = s[i]
+        if s.startswith("<#", i):
+            j = s.find("#>", i + 2)
+            i = n if j < 0 else j + 2
+        elif c == "#" and s[i - 1:i] in ("", " ", "\t", "\n", "\r", ";", "|", "{", "("):
+            j = s.find("\n", i)
+            i = n if j < 0 else j
+        elif s.startswith(("@'", '@"'), i) and s[i + 2:i + 3] in ("\n", "\r"):  # here-string: to a line that starts '@ or "@
+            m = re.compile(r"\n%s@" % re.escape(s[i + 1])).search(s, i + 2)
+            strings.append(s[i + 2:m.start() if m else n].strip("\r\n"))
+            out.append(" _str_ ")
+            i = m.end() if m else n
+        elif c == "'":  # '' is a quote inside
+            j = i + 1
+            while j < n and not (s[j] == "'" and s[j + 1:j + 2] != "'"):
+                j += 2 if s[j] == "'" else 1
+            strings.append(s[i + 1:j].replace("''", "'"))
+            out.append("_str_")
+            i = j + 1
+        elif c == '"':  # a backtick escapes, and "" is a quote inside
+            j, buf = i + 1, []
+            while j < n and not (s[j] == '"' and s[j + 1:j + 2] != '"'):
+                step = 2 if s[j] in '"\x60' else 1
+                buf.append(s[j + step - 1:j + step])
+                j += step
+            strings.append("".join(buf))
+            out.append("_str_")
+            i = j + 1
+        elif c == "\x60":
+            out.append(" " if s[i + 1:i + 2] in ("\n", "\r") else "_")
+            i += 2
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out), strings
+
+
+def ps_path(args):
+    """The path a content cmdlet writes: the value of -Path and its kin, else its first positional word."""
+    for i, a in enumerate(args):
+        if a.lower() in PS_PATH:
+            return args[i + 1] if i + 1 < len(args) else ""
+    return next((a for a in args if not a.startswith("-")), "")
+
+
+def ps_check(command, depth=0):
+    """Why the PowerShell command writes a file, or None."""
+    text, strings = ps_lex(command)
+    parts = re.split(r"(\|\||&&|[;|\n{}])", text)
+    nested_sh, nested_ps, n_str = [], [], 0
+    for k in range(0, len(parts), 2):
+        seg, piped = parts[k], k > 0 and parts[k - 1] == "|"
+        own = strings[n_str:n_str + seg.count("_str_")]  # this segment's strings, for a shell it hands them to
+        n_str += seg.count("_str_")
+        w, called = seg.split(), False
+        while w and w[0] in ("&", "."):  # call operators: & "C:\Program Files\Git\bin\git.exe" runs that program
+            w, called = w[1:], True
+        if not w:
+            continue
+        head = re.split(r"[<>)]", w[0].lstrip("("))[0].lower()
+        if called and head == "_str_" and own:
+            head, own = re.split(r"[\\/]", own[0])[-1].lower(), own[1:]
+        args, low = w[1:], [a.lower() for a in w[1:]]
+        # > >> 1> *> into a file; 2>&1, *>&1 and > $null are not files
+        targets = [t for t in re.findall(r"(?<![02-9>])>>?\s*([^\s;|<>]+)", seg)
+                   if not t.startswith("&") and t.lower() != "$null" and not PS_PROVIDER.match(t)]
+        if agent in READ_ONLY:
+            targets += [t for t in re.findall(r"[2-6]>>?\s*([^\s;|<>&]+)", seg) if t.lower() != "$null"]
+            if targets:
+                return "'> %s'" % targets[0]
+        if (head in PS_WRITERS or head.startswith("$")) and targets:
+            return "'%s > %s'" % (w[0], targets[0])
+        if head in ("set-content", "add-content", "ac", "out-file") or (head == "sc" and low[:1] and low[0] not in SC_EXE):
+            if not PS_PROVIDER.match(ps_path(args)) and ps_path(args).lower() != "$null":
+                return "'%s'" % w[0]
+        if head in ("tee-object", "tee") and not any(a.startswith("-var") for a in low):
+            return "'%s'" % w[0]
+        if head in ("new-item", "ni") and any(a.startswith("-va") for a in low) and not PS_PROVIDER.match(ps_path(args)):
+            return "'%s -Value'" % w[0]
+        if PS_DOTNET.search(seg):
+            return "a .NET file write"
+        if re.match(r"^(?:python[0-9.]*|py)(?:\.exe)?$", head) and (
+                dash_first(args) or (piped and not [a for a in args if not a.startswith("-")])):
+            return "a python script on stdin"
+        if head in ("cmd", "cmd.exe") and any(a in ("/c", "/k") for a in low):
+            nested_sh += own + [" ".join(args[[a in ("/c", "/k") for a in low].index(True) + 1:])]
+        if head in SHELLS or head in ("bash.exe", "wsl", "wsl.exe"):
+            nested_sh += own
+        if head in ("pwsh", "powershell", "pwsh.exe", "powershell.exe"):
+            for i, a in enumerate(low):
+                if a in ("-e", "-ec") or a.startswith("-enc"):
+                    try:
+                        nested_ps.append(base64.b64decode(args[i + 1]).decode("utf-16-le"))
+                    except Exception:
+                        return "an encoded command this hook cannot read"
+                elif a == "-c" or a.startswith("-com"):
+                    nested_ps += own + [" ".join(args[i + 1:])]
+    for inner, judge in [(s, check) for s in nested_sh] + [(s, ps_check) for s in nested_ps] if depth < 3 else []:
+        reason = judge(inner, depth + 1)
+        if reason:
+            return reason
+    return None
+
+
 try:
-    reason = check(cmd)
+    reason = (ps_check if tool == "PowerShell" else check)(cmd)
 except Exception:  # a command this parser cannot read is not waved through: the old line-by-line check never failed
     reason = "a command this hook cannot parse (nested too deep?)"
 if not reason:
@@ -328,7 +449,7 @@ if agent in READ_ONLY:
     )
     sys.exit(2)
 sys.stderr.write(
-    "BLOCKED: %s writes a file from Bash. Write files with the Write tool (new file) or Edit (change). "
-    "For a script, Write it to the scratchpad, then run it with `python3 -I <path>`.\n" % reason
+    "BLOCKED: %s writes a file from %s. Write files with the Write tool (new file) or Edit (change). "
+    "For a script, Write it to the scratchpad, then run it with `python3 -I <path>`.\n" % (reason, tool)
 )
 sys.exit(2)

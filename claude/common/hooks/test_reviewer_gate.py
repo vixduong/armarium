@@ -1,6 +1,7 @@
 """Self-test for reviewer-gate: python3 -I ~/.claude/hooks/test_reviewer_gate.py"""
 import json, os, subprocess, sys, tempfile
 os.environ.pop("GIT_INDEX_FILE", None)  # a path-limited `git commit` exports it to its pre-commit hook; the temp repos here need their own index
+os.environ.pop("CLAUDE_PROJECT_DIR", None)  # set under Claude Code: the hook would also scan that repo; a case passes project= instead
 sys.stdout.reconfigure(encoding="utf-8")
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reviewer-gate")  # the hook beside this test
@@ -15,11 +16,11 @@ def repl(code): return {"type": "tool_use", "name": "REPL", "input": {"code": co
 def prompt(t, ts=None): return {"type": "user", "message": {"role": "user", "content": t}, **({"timestamp": ts} if ts else {})}
 FLOW = text("Flow: UI page or component in a repo, Code flow + frontend gate")
 
-def run(records, active=False, cwd=None):
+def run(records, active=False, cwd=None, project=None):
     f = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False, encoding="utf-8")
     f.write("\n".join(json.dumps(r) for r in records)); f.close()
     p = subprocess.run([sys.executable, HOOK], input=json.dumps({"transcript_path": f.name, "stop_hook_active": active, "cwd": cwd}),
-                       capture_output=True, text=True, encoding="utf-8")
+                       capture_output=True, text=True, encoding="utf-8", env=dict(os.environ, **({"CLAUDE_PROJECT_DIR": project} if project else {})))
     out = p.stdout.strip()
     return p.returncode, (json.loads(out) if out else {})
 
@@ -190,6 +191,15 @@ with tempfile.TemporaryDirectory() as base:
     if blocked(r): fails += 1; print("FAIL cwd that is no repo: a path outside it is skipped: %s" % (r,))
     r = run([prompt("go", T0), asst(FLOW, write(os.path.join(plain, "a.js"), 250)), asst(text("done"))], cwd=plain)
     if not blocked(r): fails += 1; print("FAIL cwd that is no repo: a path inside it counts: %s" % (r,))
+    # cwd drifted out of the project (cd into the scratchpad): the project's repo, from CLAUDE_PROJECT_DIR, is still the turn's code
+    r = run([prompt("go", T0), asst(FLOW, write(os.path.join(repo, "a.js"), 250)), asst(text("done"))], cwd=scratch, project=repo)
+    if not blocked(r): fails += 1; print("FAIL cwd outside the project: a Write in the project's repo counts: %s" % (r,))
+    r = run([prompt("go", T0), asst(FLOW, write(os.path.join(scratch, "a.js"), 250)), asst(text("done"))], cwd=scratch, project=repo)
+    if blocked(r): fails += 1; print("FAIL cwd outside the project: a Write in the scratchpad cwd is not code (#26): %s" % (r,))
+    lines_file(os.path.join(repo, "g.js"), 250)
+    r = run([prompt("go", T0), asst(FLOW, repl("await write('g.js', s)")), asst(text("done"))], cwd=scratch, project=repo)
+    if not blocked(r): fails += 1; print("FAIL cwd outside the project: git of the project's repo still counts: %s" % (r,))
+    os.remove(os.path.join(repo, "g.js"))
 r = run(REPL_TURN, cwd="/nonexistent-dir")
 if blocked(r) or r[0] != 0: fails += 1; print("FAIL cwd that is not a repo: %s" % (r,))
 # Windows starts a bare program name from the cwd (the user's project) before PATH; PATH=. gives the same lookup here.

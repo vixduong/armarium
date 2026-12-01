@@ -43,7 +43,8 @@ check("CLAUDE.md: RTK covers PowerShell", "Bash and PowerShell run as `rtk" in m
 
 # armarium-links leaves a copy install alone (it acts only when CLAUDE.md is a symlink)
 if not os.path.islink(os.path.join(DOT, "CLAUDE.md")):
-    p = subprocess.run([sys.executable, "-I", os.path.join(DOT, "hooks", "armarium-links")], input="{}", capture_output=True, text=True)
+    # no -I, as settings call it: -I drops the script's folder from sys.path, so its path_only import fails
+    p = subprocess.run([sys.executable, os.path.join(DOT, "hooks", "armarium-links")], input="{}", capture_output=True, text=True)
     check("armarium-links: exit 0, silent on a copy install", p.returncode == 0 and not p.stdout.strip())
 
 # the installer has nothing left to do

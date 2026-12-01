@@ -1,16 +1,10 @@
-"""Self-test for the Python hooks bash-ban-raw-tools.py (Windows paths) and run_cli_hook.py:
-python -I claude/windows/hooks/test_bash_ban_raw_tools.py. The unix paths of the ban are in common/hooks/test_bash_gate.py."""
-import json, os, shutil, subprocess, sys, tempfile, time
+"""Self-test for the Windows Python hooks bash-ban-raw-tools.py and run_cli_hook.py:
+python -I claude/windows/hooks/test_bash_ban_raw_tools.py"""
+import json, os, subprocess, sys, tempfile, time
 
-if sys.platform != "win32":
-    print("skip: Windows paths (TEMP unlock, run_cli_hook.resolve; run_cli_hook.py is installed on Windows only)"); sys.exit(0)
 HERE = os.path.dirname(os.path.abspath(__file__))
-hooks = tempfile.mkdtemp()  # installed, the ban and the shim it imports sit side by side; in the repo the ban is in common/hooks
-for name in ("bash-ban-raw-tools.py", "run_cli_hook.py"):
-    src = os.path.join(HERE, name)
-    shutil.copy(src if os.path.exists(src) else os.path.join(HERE, "..", "..", "common", "hooks", name), hooks)
-GATE = os.path.join(hooks, "bash-ban-raw-tools.py")
-SHIM = os.path.join(hooks, "run_cli_hook.py")
+GATE = os.path.join(HERE, "bash-ban-raw-tools.py")
+SHIM = os.path.join(HERE, "run_cli_hook.py")
 tmp = tempfile.mkdtemp()
 # rtk must not resolve: empty PATH, every probe dir under tmp
 BASE = {"PATH": "", "USERPROFILE": tmp, "APPDATA": tmp, "LOCALAPPDATA": tmp, "TEMP": tmp, "TMP": tmp,

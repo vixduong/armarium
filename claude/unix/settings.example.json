@@ -54,7 +54,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/.claude/hooks/bash_gate.py",
+            "command": "~/.claude/hooks/bash-ban-raw-tools",
+            "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/bash-ban-shell-writes",
             "timeout": 15
           },
           {

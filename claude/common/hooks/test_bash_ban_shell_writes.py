@@ -275,6 +275,89 @@ for a, c in RO_BLOCK:
     if run(c, a) != 2: fails += 1; print("SHOULD BLOCK for", a, repr(c))
 for a, c in RO_ALLOW:
     if run(c, a) != 0: fails += 1; print("SHOULD ALLOW for", a, repr(c))
+# PowerShell (Windows matcher Bash|PowerShell): the same writes in PowerShell's own syntax
+PS_BLOCK = [
+    "'x' > notes.md",
+    '"x" >> notes.md',
+    "echo hi > f.txt",
+    "ECHO hi > f.txt",
+    "Write-Output x 1> f.txt",
+    "write-output x *> f.txt",
+    "Get-Content a.py > b.py",
+    "(Get-Content a.py) > b.py",
+    "$s > out.py",
+    "@'\nprint(1)\n'@ > gen.py",
+    "@\"\nx $y\n\"@ | Set-Content gen.py",
+    "Set-Content -Path f.txt -Value x",
+    "set-content f.txt x",
+    "Add-Content log.md x",
+    "ac log.md x",
+    "'x' | Out-File f.txt",
+    "OUT-FILE -FilePath f.txt -InputObject x",
+    "Get-ChildItem | Tee-Object -FilePath list.txt",
+    "ls | tee list.txt",
+    "New-Item -Path f.py -ItemType File -Value 'print(1)'",
+    "ni f.py -Value x",
+    "[IO.File]::WriteAllText('f.py', 'x')",
+    "[System.IO.File]::AppendAllLines('f.py', $l)",
+    "$w = New-Object System.IO.StreamWriter('f.py')",
+    "@'\nopen('f','w').write('x')\n'@ | python",
+    "Get-Content gen.py | python3",
+    "python -",
+    "cmd /c \"echo x > f.txt\"",
+    "cmd /c echo x > f.txt",
+    "bash -c 'echo x > f'",
+    "pwsh -c \"'x' > f.txt\"",
+    "powershell -Command \"Set-Content f x\"",
+    "pwsh -EncodedCommand UwBlAHQALQBDAG8AbgB0AGUAbgB0ACAAZgAgAHgA",
+    "cd C:/r; 'x' > f.txt",
+    "\"C:\\dir\\\" ; 'x' > f.txt",
+    "git status <# 'x' #>; 'x' > f.txt",
+    "foreach ($l in 1..3) { $l >> f.txt }",
+    "& \"C:\\Python\\python.exe\" -",
+    "& 'C:/Windows/System32/cmd.exe' /c 'echo x > f'",
+]
+PS_ALLOW = [
+    "Get-Content f.txt",
+    "git log > log.txt",
+    "make 2>&1 > build.log",
+    "'x' > $null",
+    "Write-Output x 2>&1",
+    "echo x *>&1",
+    "'a > b'",
+    "Write-Output \"x > f\"",
+    "# 'x' > f.txt",
+    "<# 'x' > f.txt #> git status",
+    "New-Item -ItemType Directory -Path out",
+    "New-Item -Path env:FOO -Value 1",
+    "Set-Content -Path env:FOO -Value 1",
+    "Get-ChildItem | Tee-Object -Variable files",
+    "sc query wuauserv",
+    "python -c 'print(1)'",
+    "Get-Content in.json | python -m json.tool",
+    "python gen.py",
+    "$x = 1 + 2",
+    "if ($a -gt 1) { 'big' }",
+    "pwsh -File build.ps1",
+    "cmd /c dir",
+    "git commit -m 'a > b'",
+    "& \"C:\\Program Files\\Git\\bin\\git.exe\" log > log.txt",
+    "git commit -m \"echo a > b\"; cmd /c dir",
+    "Write-Output a | Out-File -FilePath $null",
+]
+def ps(cmd, agent=None):
+    data = {"tool_name": "PowerShell", "tool_input": {"command": cmd}}
+    if agent: data["agent_type"] = agent
+    p = subprocess.run([sys.executable, HOOK], input=json.dumps(data), capture_output=True, text=True)
+    return p.returncode, p.stderr
+for c in PS_BLOCK:
+    rc, err = ps(c)
+    if rc != 2 or "from PowerShell" not in err: fails += 1; print("SHOULD BLOCK (PowerShell):", repr(c), rc, err[:120])
+for c in PS_ALLOW:
+    if ps(c)[0] != 0: fails += 1; print("SHOULD ALLOW (PowerShell):", repr(c))
+if ps("Get-Content f.txt > g.txt", "reviewer")[0] != 2: fails += 1; print("SHOULD BLOCK for reviewer (PowerShell)")
+if ps("git log 2> err.txt", "reviewer")[0] != 2: fails += 1; print("SHOULD BLOCK for reviewer (PowerShell 2>)")
+if ps("git log 2> $null", "reviewer")[0] != 0: fails += 1; print("SHOULD ALLOW for reviewer (PowerShell 2> $null)")
 nb = subprocess.run([sys.executable, HOOK], input=json.dumps({"tool_name": "Read", "tool_input": {}}), capture_output=True, text=True).returncode
 if nb != 0: fails += 1; print("non-Bash tool should pass")
 # The user's unlock file (keyed on the hook's parent, this test) opens the write rules, but never the rule about the file itself.
@@ -284,22 +367,24 @@ try:
     if run("echo x > f") != 0: fails += 1; print("unlocked: a write should pass")
     if run("touch " + unlock) != 2: fails += 1; print("unlocked: touching the unlock file should still be blocked")
     if run("echo x > f", "reviewer") != 2: fails += 1; print("unlocked: a read-only agent stays blocked")
+    if ps("'x' > f")[0] != 0: fails += 1; print("unlocked: a PowerShell write should pass")
 finally:
     os.remove(unlock)
 # The hook must never fall over: any other exit than 0 or 2 is a hook error, which Claude Code lets through, so a command
 # that crashes the parser would pass the gate. Fixed seed, so a failure names a command that fails every time.
 import random
 rnd = random.Random(20261127)
-PARTS = ["'", '"', "\\", "$(", ")", "(", "`", "<<", "<<<", ">", ">>", "|", "&", ";", "#", "\n", " ", "$'", "{", "}", "EOF", "echo", "cat", "bash", "-c", "f", "x"]
+PARTS = ["'", '"', "\\", "@'", "'@", '@"', "<#", "#>", "`", "$(", ")", "(", "`", "<<", "<<<", ">", ">>", "|", "&", ";", "#", "\n", " ", "$'", "{", "}", "EOF", "echo", "cat", "bash", "-c", "f", "x"]
 NASTY = ["$(" * 1000 + "echo x > f", '"$(' * 1000, "`" * 999, "'" * 5001, "\\", "echo x \\", "cat <<EOF\nnever closed", "((((" * 5000, "))))" * 5000,
          "echo \0 > f", "x" * 50000, "<<" * 5000, "$'\\", "bash -c " * 300 + "'echo x > f'"]
 FUZZ = NASTY + ["".join(rnd.choice(PARTS) for _ in range(rnd.randint(1, 60))) for _ in range(150)]
-for c in FUZZ:
-    try:
-        rc = subprocess.run([sys.executable, HOOK], input=json.dumps({"tool_name": "Bash", "tool_input": {"command": c}}),
-                            capture_output=True, text=True, timeout=10).returncode
-    except subprocess.TimeoutExpired:
-        rc = "timeout"
-    if rc not in (0, 2): fails += 1; print("HOOK ERROR (exit %s) on:" % rc, repr(c[:120]))
-print("FAILS", fails, "of", len(BLOCK) + 2 * len(ALLOW) + len(VARIANTS) + len(RO_BLOCK) + len(RO_ALLOW) + 4 + len(FUZZ))
+for tool in ("Bash", "PowerShell"):
+    for c in FUZZ:
+        try:
+            rc = subprocess.run([sys.executable, HOOK], input=json.dumps({"tool_name": tool, "tool_input": {"command": c}}),
+                                capture_output=True, text=True, timeout=10).returncode
+        except subprocess.TimeoutExpired:
+            rc = "timeout"
+        if rc not in (0, 2): fails += 1; print("HOOK ERROR (%s, exit %s) on:" % (tool, rc), repr(c[:120]))
+print("FAILS", fails, "of", len(BLOCK) + 2 * len(ALLOW) + len(VARIANTS) + len(RO_BLOCK) + len(RO_ALLOW) + 4 + len(PS_BLOCK) + len(PS_ALLOW) + 4 + 2 * len(FUZZ))
 sys.exit(1 if fails else 0)
