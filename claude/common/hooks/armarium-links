@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SessionStart: when ~/.claude/CLAUDE.md is a symlink into an armarium clone, link every file the repo tracks
-# under claude/common/ and claude/unix/ that ~/.claude lacks, and report files that sit in ~/.claude as a copy or a link elsewhere.
+# under claude/common/ and claude/unix/ that ~/.claude lacks, and report files that sit in ~/.claude as a copy or a link elsewhere,
+# and links into the repo whose file is gone (a hook the repo dropped: settings that still call it run nothing).
 # A copy install (CLAUDE.md is a plain file) is left alone. Copies are reported, never replaced.
 # Self-test: python3 -I ~/.claude/hooks/test_armarium_links.py
 import json, os, subprocess, sys
@@ -20,9 +21,10 @@ try:
 except (OSError, subprocess.SubprocessError):
     sys.exit(0)
 
-linked, stale = [], []
+linked, stale, tops = [], [], set()
 for path in filter(None, files):
     rel = path.split("/", 1)[1]  # drop common/ or unix/: both map onto ~/.claude
+    tops.add(rel.split("/", 1)[0])
     if rel == "settings.example.json":
         continue
     src, dst = os.path.join(src_dir, path), os.path.join(DOT, rel)
@@ -36,10 +38,22 @@ for path in filter(None, files):
     elif os.path.realpath(dst) != os.path.realpath(src):
         stale.append(rel)
 
-if linked or stale:
+broken = []  # only under the folders the repo fills, so projects/ and its transcripts are never walked
+for top in sorted(t for t in tops if os.path.isdir(os.path.join(DOT, t)) and not os.path.islink(os.path.join(DOT, t))):
+    for dirpath, dirnames, filenames in os.walk(os.path.join(DOT, top)):  # a linked folder is listed, not entered
+        for name in dirnames + filenames:
+            p = os.path.join(dirpath, name)
+            if os.path.islink(p) and not os.path.exists(p) and os.path.realpath(  # resolves what of the path is left
+                    os.path.join(dirpath, os.readlink(p))).startswith(src_dir + os.sep):
+                broken.append(os.path.relpath(p, DOT).replace(os.sep, "/"))
+
+if linked or stale or broken:
     parts = []
     if linked:
         parts.append("linked %s" % ", ".join(linked))
     if stale:
         parts.append("not linked to %s (replace by hand with ln -sfn): %s" % (src_dir, ", ".join(stale)))
+    if broken:
+        parts.append("broken links into %s, the repo file is gone (delete each, and any settings entry that calls it): %s"
+                     % (src_dir, ", ".join(broken)))
     print(json.dumps({"systemMessage": "armarium: " + "; ".join(parts)}))

@@ -8,6 +8,7 @@ HOOK = "hooks/gate"
 OLD = "import json, sys\nc = json.load(sys.stdin)['tool_input']['command']\nsys.exit(2 if 'rm' in c else 0)\n"
 NEW = ("import json, sys\nd = json.load(sys.stdin)\nc = d['tool_input']['command']\n"
        "if 'boom' in c: raise SystemExit(1)\n"
+       "if 'ps-only' in c: sys.exit(2 if d['tool_name'] == 'PowerShell' else 0)\n"
        "sys.exit(2 if 'rm' in c or ('cp' in c and d.get('agent_type') == 'reviewer') else 0)\n")
 fails = 0
 
@@ -30,7 +31,8 @@ git(repo, "init", "-q"); git(repo, "add", "."); git(repo, "commit", "-q", "-m", 
 with open(os.path.join(repo, HOOK), "w") as f:
     f.write(NEW)
 corpus = os.path.join(repo, "corpus.jsonl")
-ROWS = [["", "ls -la"], ["", "rm x"], ["", "cp a b"], ["reviewer", "cp a b"], ["", "echo one\necho two"], ["", "boom"]]
+ROWS = [["", "ls -la"], ["", "rm x"], ["", "cp a b"], ["reviewer", "cp a b"], ["", "echo one\necho two"], ["", "boom"],
+        ["", "ps-only"], ["", "ps-only", "PowerShell"]]
 with open(corpus, "w") as f:
     f.write("# a comment line\n\n" + "\n".join(json.dumps(r) for r in ROWS) + "\n")
 
@@ -46,7 +48,8 @@ check("a command whose verdict changed is listed with both exits", "0 -> 2" in o
 check("the same command for the main agent is not listed", "[] cp a b" not in out and out.count("cp a b") == 1, out)
 check("an unchanged block is not listed", "rm x" not in out, out)
 check("a hook error (exit other than 0 or 2) is listed and named", "0 -> 1" in out and "boom" in out and "hook error" in out, out)
-check("the summary counts the rows and the changes", "6 commands, 2 changed" in out, out)
+check("the summary counts the rows and the changes", "8 commands, 3 changed" in out, out)
+check("a row's third field is the tool: PowerShell row changed, its Bash twin not", "0 -> 2  [] PowerShell: ps-only" in out and out.count("ps-only") == 1, out)
 rc, out = run("-", stdin=json.dumps(["reviewer", "cp x y"]) + "\n" + json.dumps(["", "ls"]) + "\n")
 check("rows from stdin", rc == 0 and "[reviewer] cp x y" in out and "2 commands, 1 changed" in out, out)
 rc, out = run("--all", corpus)
@@ -55,6 +58,8 @@ rc, out = run(os.path.join(repo, "missing.jsonl"))
 check("a missing corpus is an error, not an empty pass", rc != 0, (rc, out))
 rc, out = run("-", stdin="5\n")
 check("a line that is not a pair of strings exits 2", rc == 2 and "line 1" in out, (rc, out))
+rc, out = run("-", stdin=json.dumps(["", "ls", 5]) + "\n")
+check("a tool that is not a string exits 2", rc == 2 and "line 1" in out, (rc, out))
 import shutil
 shutil.rmtree(repo, ignore_errors=True)
 print("FAILS", fails)

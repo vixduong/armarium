@@ -21,11 +21,12 @@ Layout: claude/common/ is shared; claude/unix/ (macOS, Linux) and claude/windows
 - Twins (warning only): claude/common/CLAUDE.md or pi/AGENTS.md is staged without the other.
 - Size: claude/common/CLAUDE.md and pi/AGENTS.md stay within their SIZE_CAPS in bytes, counted after \r is removed; an absent file is skipped.
 - Intent-to-add: with anything staged, a file added with `git add -N` fails, since the commit would leave it out.
-The last line counts the self-tests and those that printed a line starting with "skip".
+Each self-test runs with HOME and USERPROFILE set to an empty folder. The last line counts the self-tests and those that
+printed a line starting with "skip".
 - Skills: CLAUDE.md and rules/ tell the model to call no skill that has disable-model-invocation: true,
   unless skill-model-invocable unlocks it; a user-only skill is written `/name`.
 Self-test: python3 -I bin/test_check.py"""
-import ast, concurrent.futures, glob, json, ntpath, os, re, subprocess, sys
+import ast, concurrent.futures, glob, json, ntpath, os, re, subprocess, sys, tempfile
 sys.stdout.reconfigure(errors="backslashreplace")  # a non-ASCII path in a FAIL line must not crash a cp1252 console
 
 REPO_ONLY = "--repo-only" in sys.argv
@@ -58,10 +59,13 @@ SERIAL = {"test_cbm_session_reminder.py"}  # times its hook against a 9 s stub w
 
 
 def self_test(t):
-    try:
-        return subprocess.run([sys.executable, "-I", t], capture_output=True, text=True, timeout=TEST_TIMEOUT)
-    except subprocess.TimeoutExpired:
-        return None
+    # an empty HOME of its own: a test that reads this machine's ~/.claude passes here and fails in a clone
+    with tempfile.TemporaryDirectory() as home:
+        env = dict(os.environ, HOME=home, USERPROFILE=home)  # expanduser reads HOME on unix, USERPROFILE on Windows
+        try:
+            return subprocess.run([sys.executable, "-I", t], capture_output=True, text=True, timeout=TEST_TIMEOUT, env=env)
+        except subprocess.TimeoutExpired:
+            return None
 
 
 serial = [t for t in tests if os.path.basename(t) in SERIAL]

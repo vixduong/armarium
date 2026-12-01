@@ -238,6 +238,8 @@ case("a failing self-test beside a common/bin script", 1, "test_tool.py",
      files={"claude/common/bin/test_tool.py": "import sys; sys.exit(1)\n"})
 case("a self-test that skips is counted", 0, "1 self-tests, 1 with a skip",
      files={"claude/common/hooks/test_partial.py": 'print("skip on Windows")\n'})
+case("a self-test runs under an empty HOME: the machine's ~/.claude is out of its reach", 0, "check: ok (1 self-tests)",
+     files={"claude/common/hooks/test_home.py": "import os, sys\nsys.exit(1 if os.path.isdir(os.path.expanduser('~/.claude')) else 0)\n"})
 case("no skip: the count line stays as it was", 0, "check: ok (1 self-tests)",
      files={"claude/common/hooks/test_whole.py": 'print("ok   skip-free")\n'})
 

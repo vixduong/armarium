@@ -22,7 +22,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "24" # pi/test_armarium_pi.py imports a .ts file: node >= 22.18
-      # Some self-tests read the installed copy (agent-no-downgrade reads ~/.claude/agents), so install the repo first.
+      # Install as a user would; bin/check runs each self-test under an empty HOME of its own, so none reads this copy.
       - name: Install into ~/.claude (macOS, Linux)
         if: runner.os != 'Windows'
         run: mkdir -p ~/.claude && cp -R claude/common/. claude/unix/. ~/.claude/

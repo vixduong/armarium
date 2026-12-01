@@ -2,7 +2,7 @@
 """Which commands does a hook edit judge differently? bin/hook-diff [--hook PATH] [--ref REV] [--all] [CORPUS | -]
 Runs every row of the corpus through the hook as committed at REV (default HEAD) and as it is in the work tree, and
 prints the rows whose exit code changed (0 allow, 2 block, anything else a hook error, which Claude Code lets through).
-Corpus: JSON lines, each ["agent_type or empty", "command"]; # starts a comment; - reads the rows from stdin, so a
+Corpus: JSON lines, each ["agent_type or empty", "command"] or [agent, command, "tool"] (default Bash); # starts a comment; - reads the rows from stdin, so a
 reviewer can probe many commands in one call. Default: bin/hook-corpus.jsonl and claude/common/hooks/bash-ban-shell-writes.
 Only the hook and path_only.py are taken from REV: a hook that reads other files of its folder is compared without them.
 It reports and exits 0; exit 2 only when it cannot run. Run it before a review of a gate, and add the rows a review tried.
@@ -36,9 +36,9 @@ for n, line in enumerate(text.splitlines(), 1):
         pair = json.loads(line)
     except ValueError:
         pair = None
-    if not (isinstance(pair, list) and len(pair) == 2 and all(isinstance(x, str) for x in pair)):
-        fail("line %d is not [agent, command]: %s" % (n, line[:80]))
-    rows.append(tuple(pair))
+    if not (isinstance(pair, list) and len(pair) in (2, 3) and all(isinstance(x, str) for x in pair)):
+        fail("line %d is not [agent, command] or [agent, command, tool]: %s" % (n, line[:80]))
+    rows.append((pair + ["Bash"])[:3])
 
 new = os.path.join(args.repo, args.hook)
 if not os.path.isfile(new):
@@ -55,8 +55,8 @@ if not os.path.isfile(old):
     fail("%s has no %s" % (args.ref, args.hook))
 
 
-def verdict(hook, agent, command):
-    data = {"tool_name": "Bash", "tool_input": {"command": command}}
+def verdict(hook, agent, command, tool):
+    data = {"tool_name": tool, "tool_input": {"command": command}}
     if agent:
         data["agent_type"] = agent
     try:
@@ -66,11 +66,11 @@ def verdict(hook, agent, command):
 
 
 changed = 0
-for agent, command in rows:
-    before, after = verdict(old, agent, command), verdict(new, agent, command)
+for agent, command, tool in rows:
+    before, after = verdict(old, agent, command, tool), verdict(new, agent, command, tool)
     changed += before != after
     if args.all or before != after:
-        shown = command.replace("\n", "\\n")
+        shown = ("" if tool == "Bash" else tool + ": ") + command.replace("\n", "\\n")
         print("%s -> %s  [%s] %s%s" % (before, after, agent, shown[:150] + ("..." if len(shown) > 150 else ""),
                                      "" if after in (0, 2) else "  (hook error: the call would go through)"))
 print("%d commands, %d changed (%s against the work tree)" % (len(rows), changed, args.ref))

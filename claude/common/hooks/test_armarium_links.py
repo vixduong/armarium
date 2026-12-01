@@ -77,5 +77,15 @@ os.remove(os.path.join(repo, "claude", "common", "hooks", "armarium-links"))  # 
 rc, out = run(home)
 check("CLAUDE.md links into a repo that is not armarium: silent, nothing linked", rc == 0 and out == "" and not os.path.lexists(os.path.join(dot, "hooks", "new-hook")), out)
 
+repo, home, dot = setup()
+run(home)
+os.remove(os.path.join(repo, "claude", "common", "hooks", "new-hook"))  # a hook the repo dropped: its link now points at nothing
+subprocess.run(["git", "-C", repo, "add", "-A"], check=True)
+os.symlink(os.path.join(home, "elsewhere"), os.path.join(dot, "hooks", "own-link"))  # the user's own link, also dangling
+rc, out = run(home)
+check("a link into the repo whose file is gone is reported", rc == 0 and "hooks/new-hook" in out and "broken" in out, out)
+check("a dangling link that does not point into the repo is not", "own-link" not in out, out)
+check("the broken link is reported, not removed", os.path.islink(os.path.join(dot, "hooks", "new-hook")), out)
+
 print("FAILS %d of %d" % (fails, total))
 sys.exit(1 if fails else 0)
