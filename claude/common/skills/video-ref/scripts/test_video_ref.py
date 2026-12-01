@@ -375,6 +375,7 @@ def fail_with_code_4(test, fn, *args):
     test.fail("%s did not fail" % getattr(fn, "__name__", fn))
 
 
+@unittest.skipIf(sys.platform == "win32", "--page needs POSIX: pipes, fcntl; video_ref refuses it on Windows")
 class CdpPipe(unittest.TestCase):
     """A Cdp wired to plain pipes instead of Chrome: the test writes what Chrome would say to self.feed."""
 
@@ -432,6 +433,7 @@ class CdpPipe(unittest.TestCase):
         self.assertEqual(self.cdp.events[-1]["method"], "Page.loadEventFired")
 
 
+@unittest.skipIf(sys.platform == "win32", "--page needs POSIX: pipes, fcntl; video_ref refuses it on Windows")
 class CdpStart(unittest.TestCase):
     def start(self, error):
         """Cdp("/no/chrome") with Popen raising error: (what it raised, Popen mock, fds and profile folders it made)."""
@@ -518,6 +520,7 @@ class PageMode(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "ffmpeg missing")
+@unittest.skipIf(sys.platform == "win32", "--page needs POSIX: pipes, fcntl; video_ref refuses it on Windows")
 class PageBuild(PageMode):
     def test_a_failed_capture_exits_4_and_leaves_no_folder(self):
         with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(vr, "find_chrome", return_value="/bin/chrome"), \
