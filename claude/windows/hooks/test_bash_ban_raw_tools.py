@@ -3,7 +3,7 @@ python -I claude/windows/hooks/test_bash_ban_raw_tools.py. The unix paths of the
 import json, os, shutil, subprocess, sys, tempfile, time
 
 if sys.platform != "win32":
-    print("skip: Windows paths (TEMP unlock, run_cli_hook.resolve)"); sys.exit(0)
+    print("skip: Windows paths (TEMP unlock, run_cli_hook.resolve; run_cli_hook.py is installed on Windows only)"); sys.exit(0)
 HERE = os.path.dirname(os.path.abspath(__file__))
 hooks = tempfile.mkdtemp()  # installed, the ban and the shim it imports sit side by side; in the repo the ban is in common/hooks
 for name in ("bash-ban-raw-tools.py", "run_cli_hook.py"):

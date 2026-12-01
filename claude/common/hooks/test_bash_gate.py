@@ -154,5 +154,16 @@ if os.name != "nt":  # the unix paths of bash-ban-raw-tools.py
     p = subprocess.run(["/bin/sh", shim], input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "cat a.txt"}}).encode(),
                        capture_output=True, env=POSIX_ENV, timeout=30)
     check("posix: the bash-ban-raw-tools shim runs the Python ban", (p.returncode, b"BLOCKED 'cat'" in p.stderr), (2, True))
+    # an armarium-links install: the shim is a link into the repo, and the .py may not be linked yet (next SessionStart)
+    linked = tempfile.mkdtemp()
+    os.symlink(os.path.realpath(os.path.join(HERE, "..", "..", "unix", "hooks", "bash-ban-raw-tools")), os.path.join(linked, "bash-ban-raw-tools"))
+    p = subprocess.run(["/bin/sh", os.path.join(linked, "bash-ban-raw-tools")], input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "cat a.txt"}}).encode(),
+                       capture_output=True, env=POSIX_ENV, timeout=30)
+    check("posix: shim linked into the repo, no .py beside the link: the repo's ban runs", (p.returncode, b"BLOCKED 'cat'" in p.stderr), (2, True))
+    alone = tempfile.mkdtemp()
+    shutil.copy(os.path.join(HERE, "..", "..", "unix", "hooks", "bash-ban-raw-tools"), alone)
+    p = subprocess.run(["/bin/sh", os.path.join(alone, "bash-ban-raw-tools")], input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "git status"}}).encode(),
+                       capture_output=True, env=POSIX_ENV, timeout=30)
+    check("posix: shim with no ban to run: exit 0, never a block of every call", p.returncode, 0)
 print("ok" if not fails else "%d failed" % fails)
 sys.exit(1 if fails else 0)

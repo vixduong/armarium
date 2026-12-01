@@ -1,7 +1,9 @@
 #!/bin/sh
 # Shim: the hook is codemode_ponytail_band.py (settings.example.json calls it).
-# shortcut: kept so an install whose settings.json still calls this file gets the warning; delete it once settings call the .py.
+# shortcut: kept so an install whose settings.json still calls this file keeps it; delete it once settings call codemode_ponytail_band.py.
 d=$(dirname "$0")
 f="$d/codemode_ponytail_band.py"
-[ -f "$f" ] || f="$d/../../common/hooks/codemode_ponytail_band.py"  # run from the repo
+# A link into the repo whose .py armarium-links has not linked yet (next SessionStart): the repo's copy, found from the link target
+[ -f "$f" ] || f="$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/../../common/hooks/codemode_ponytail_band.py"
+[ -f "$f" ] || exit 0  # nothing to run: let the call through, as a hook that cannot start did (python3 on a missing file exits 2, a block)
 exec python3 "$f"

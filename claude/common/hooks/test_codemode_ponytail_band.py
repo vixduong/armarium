@@ -59,4 +59,10 @@ if sys.platform != "win32" and SHIM:
     ok = rc == 0 and "claude-band.json" in json.loads(out or "{}").get("systemMessage", "")
     fails += not ok
     print("shim  " + ("ok  " if ok else "FAIL"), out[:60])
+    linked = tempfile.mkdtemp()  # an armarium-links install before the .py is linked: the shim is a link into the repo
+    os.symlink(os.path.realpath(SHIM), os.path.join(linked, "codemode-ponytail-band"))
+    rc, out = run(BAND, "1", hook=["/bin/sh", os.path.join(linked, "codemode-ponytail-band")])
+    ok = rc == 0 and "claude-band.json" in json.loads(out or "{}").get("systemMessage", "")
+    fails += not ok
+    print("linked shim, no .py beside the link " + ("ok  " if ok else "FAIL"), out[:60])
 sys.exit(1 if fails else 0)
