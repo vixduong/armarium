@@ -147,8 +147,9 @@ UNLOCK = "the unlock file"
 
 
 def file_targets(seg):
-    # stdout into a file: `> f`, `>> f`, `1> f`, `&> f`; not other fds (2> f) or fd copies (>&2, 2>&1)
-    return [t for t in re.findall(r"(?<![02-9>])>>?\s*([^\s&|;<>]+)", seg) if t not in SAFE and not t.startswith("&")]
+    # stdout into a file: `> f`, `>> f`, `1> f`, `&> f`, `>&f` (bash's &>f); not other fds (2> f) or fd copies (>&2, 2>&1, >&-)
+    word = [t for t in re.findall(r"(?<![02-9>])>&\s*([^\s&|;<>]+)", seg) if not re.fullmatch(r"[0-9]*-?", t)]
+    return [t for t in re.findall(r"(?<![02-9>])>>?\s*([^\s&|;<>]+)", seg) + word if t not in SAFE and not t.startswith("&")]
 
 
 GIT_WRITES = {"checkout", "switch", "stash", "commit", "reset", "add", "rm", "mv", "merge", "rebase", "push",
@@ -170,6 +171,11 @@ def git_write(args):
     """The git subcommand when it changes the repo or writes a file, else ''. For the read-only agents."""
     sub = git_sub(args)
     rest = args[args.index(sub) + 1:] if sub in args else []
+    # 2>/dev/null, 2> /dev/null, 2>&1, >&- are not refs; every other redirect word still is (zsh writes 2>&f to a file)
+    quiet = lambda a: re.fullmatch(r"[0-9&]*>>?(?:/dev/null|/dev/stderr|/dev/stdout)|[0-9]*[<>]&(?:[0-9]+|-)", a)
+    rest = [a for i, a in enumerate(rest) if not quiet(a)
+            and not (re.fullmatch(r"[0-9&]*>>?", a) and rest[i + 1:i + 2] and rest[i + 1] in SAFE)
+            and not (i and re.fullmatch(r"[0-9&]*>>?", rest[i - 1]) and a in SAFE)]
     flags, plain = [a for a in rest if a.startswith("-")], [a for a in rest if not a.startswith("-")]
     if any(a.startswith("--output") for a in args):
         return sub + " --output"

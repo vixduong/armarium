@@ -23,6 +23,8 @@ BLOCK = [
     "tr a b <<EOF > f\nx\nEOF",
     "echo x 1> out.py",
     "echo x >| out.py",
+    "echo x >&out.py",  # bash reads >&word as &>word when word is no fd number
+    "echo x 1>&out.py",
     "printf x &> out.py",
     "sed -n p src.py \\>| tee dst.py",  # an escaped > is a word, so this | is a pipe
     "cat <<< \"x\"\nsed -i 's/a/b/' f",  # a here-string opens no heredoc body
@@ -196,6 +198,21 @@ RO_BLOCK = [
     ("reviewer", "ls | xargs rm"),
     ("reviewer", "chmod +x run.sh"),
     ("reviewer", "truncate -s 0 f"),
+    ("reviewer", "ls >&out.txt"),
+    ("reviewer", "ls 1>&out.txt"),
+    ("reviewer", "git tag 1>& v1"),               # security review: 1>&word is &>word, so the word is a file, not a ref
+    ("reviewer", "git branch 1>& src/app.py"),
+    ("reviewer", "git config 1>& a b"),
+    ("reviewer", "git remote 1>& origin"),
+    ("reviewer", "git branch 2>&f"),               # P0 re-check: zsh reads n>&word as n> word
+    ("oracle", "git tag 3>& f"),
+    ("reviewer", "git remote 0>&f"),
+    ("reviewer", "git branch >>&f"),
+    ("reviewer", "git config 2>& f k"),
+    ("reviewer", "git branch 2>&$x"),
+    ("reviewer", "rtk git branch 10>&f"),
+    ("reviewer", "git branch new 2>/dev/null"),        # a redirect word is not a ref, the name still is
+    ("reviewer", "git branch -a 2>/tmp/f"),
 ]
 RO_ALLOW = [
     ("reviewer", "git show main:a.java | sed -n '1,80p'"),
@@ -222,6 +239,12 @@ RO_ALLOW = [
     ("reviewer", "git remote -v"),
     ("reviewer", "find . -name '*.py' -newer x"),
     ("reviewer", "python3 -I claude/common/hooks/test_reviewer_gate.py"),
+    ("reviewer", "git -C x branch -r --contains feat/napas-s6 2>/dev/null"),  # session 99b3fc2c, 02:01:33
+    ("reviewer", "echo x >&2"),
+    ("reviewer", "git log -1 >&- 2>&1"),
+    ("reviewer", "git branch -a 2>&1"),
+    ("reviewer", "git branch -a 2> /dev/null"),
+    ("reviewer", "git tag -l >/dev/null 2>&1"),
 ]
 
 # Rewrites that must not change the hook's verdict: a blocked command stays blocked, an allowed one stays allowed.

@@ -167,6 +167,29 @@ with tempfile.TemporaryDirectory() as remote, tempfile.TemporaryDirectory() as p
 LIST_PROMPT = {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "next"}, {"type": "image", "source": {}}]}}
 r = run([asst(FLOW, write("/r/index.html", 250)), LIST_PROMPT, asst(FLOW), asst(text("done"))])
 if blocked(r): fails += 1; print("FAIL a prompt with an image starts a new turn: %s" % (r,))
+# Issue #26: a Write or Edit outside cwd's repo (the session scratchpad, /tmp) is not this turn's code.
+REPORT = text("Flow: Report (hook audit) → Deliverable flow")
+with tempfile.TemporaryDirectory() as base:
+    repo, scratch, sibling, plain = (os.path.join(base, n) for n in ("armarium", "scratchpad", "armarium-pi", "plain"))
+    for d in (repo, scratch, sibling, plain, os.path.join(repo, "sub")): os.makedirs(d)
+    git(repo, "init", "-q"); git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base")
+    scripts = [write(os.path.join(scratch, "s%d.py" % i), 40) for i in range(3)]
+    r = run([prompt("audit", T0), asst(REPORT, *scripts), asst(text("done"))], cwd=repo)
+    if blocked(r): fails += 1; print("FAIL #26 scratchpad scripts under a prose row, no reviewer: %s" % (r,))
+    lines_file(os.path.join(repo, "x.py"), 100)
+    r = run([prompt("audit", T0), asst(REPORT, *scripts, write(os.path.join(repo, "x.py"), 100)), asst(text("done"))], cwd=repo)
+    if not blocked(r) or "Code row" not in r[1].get("reason", ""): fails += 1; print("FAIL #26 code in the repo still counts: %s" % (r,))
+    os.remove(os.path.join(repo, "x.py"))
+    r = run([prompt("go", T0), asst(FLOW, write(os.path.join(sibling, "a.js"), 250)), asst(text("done"))], cwd=repo)
+    if blocked(r): fails += 1; print("FAIL a sibling dir whose name starts with the repo's is outside it: %s" % (r,))
+    r = run([prompt("go", T0), asst(FLOW, write(os.path.join(repo, "a.js"), 250)), asst(text("done"))], cwd=os.path.join(repo, "sub"))
+    if not blocked(r): fails += 1; print("FAIL cwd in a subdirectory: the whole repo counts: %s" % (r,))
+    r = run([prompt("go", T0), asst(FLOW, write("rel.js", 250)), asst(text("done"))], cwd=repo)
+    if not blocked(r): fails += 1; print("FAIL a relative path resolves against cwd: %s" % (r,))
+    r = run([prompt("go", T0), asst(FLOW, write(os.path.join(scratch, "a.js"), 250)), asst(text("done"))], cwd=plain)
+    if blocked(r): fails += 1; print("FAIL cwd that is no repo: a path outside it is skipped: %s" % (r,))
+    r = run([prompt("go", T0), asst(FLOW, write(os.path.join(plain, "a.js"), 250)), asst(text("done"))], cwd=plain)
+    if not blocked(r): fails += 1; print("FAIL cwd that is no repo: a path inside it counts: %s" % (r,))
 r = run(REPL_TURN, cwd="/nonexistent-dir")
 if blocked(r) or r[0] != 0: fails += 1; print("FAIL cwd that is not a repo: %s" % (r,))
 # Windows starts a bare program name from the cwd (the user's project) before PATH; PATH=. gives the same lookup here.

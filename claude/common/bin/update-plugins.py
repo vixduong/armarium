@@ -5,16 +5,20 @@ update-plugins.py [--no-update] [--plugins-dir DIR]     DIR defaults to $CLAUDE_
 
 context-mode denies a big Read and folds big output into a search pointer, also for the Bash and Read calls a Code Mode
 script makes (tool_use_id "repl_..."), where the output goes to the script. Each update replaces the plugin directory,
-so this probes the installed hook: if it already skips repl_ ids, it only prints a NOTICE; if not, it routes the hook
-commands in hooks/claude-code.json through ctx-repl-pass.mjs (beside this file); the pass stays off in every session until
-ARMARIUM_CTX_REPL_PASS=1 is set, so it changes nothing before an A/B run has measured it. Exit 1 if an update failed or the
-probe or the patch could not be done. Last, it deletes the old cached plugin versions (cache/<marketplace>/<plugin>/<version>) that
+so this probes the installed hook: if it already skips repl_ ids, it only prints a NOTICE; if not, and the pass is on
+(ARMARIUM_CTX_REPL_PASS=1 in this process's env, else in the env of settings.json beside the plugins dir), it routes the hook
+commands in hooks/claude-code.json through ctx-repl-pass.mjs (beside this file). With the pass off it puts the plugin's own
+command back, since the wrapper would only forward at the cost of a second node per call; after turning the pass on or off,
+run this again. Every tool-event hook gets a timeout of at least 30 s (the plugin ships 5 s, which a busy Windows machine
+overruns; a PreToolUse timeout refuses the call). Exit 1 if an update failed or the probe or the patch could not be done. Last, it deletes the old cached plugin versions (cache/<marketplace>/<plugin>/<version>) that
 no install uses and no live process holds in .in_use."""
-import argparse, json, os, shutil, subprocess, sys, tempfile
+import argparse, json, os, re, shutil, subprocess, sys, tempfile
 
 WRAPPER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ctx-repl-pass.mjs").replace(os.sep, "/")
 HOOK_CMD = 'node "${CLAUDE_PLUGIN_ROOT}/hook.mjs"'
 TOOL_EVENTS = ("PreToolUse", "PostToolUse", "PostToolUseFailure")
+WRAPPED = re.compile(r'^node "[^"]*ctx-repl-pass\.mjs" ')  # any wrapper path: a macOS symlink and a Windows copy differ
+TIMEOUT = 30  # s, as the Python hooks (settings.example.json)
 
 
 def last_line(text):
@@ -97,34 +101,52 @@ def probe(root, node):
         shutil.rmtree(work, ignore_errors=True)
 
 
-def patch(hooks_file):
-    """Returns True unless a tool-event command has a shape this script does not know."""
+def pass_on(plugins_dir):
+    """True when ARMARIUM_CTX_REPL_PASS is "1": this process's env first, else the env of settings.json beside plugins_dir."""
+    value = os.environ.get("ARMARIUM_CTX_REPL_PASS")
+    if value is None:
+        settings = os.path.join(os.path.dirname(os.path.abspath(plugins_dir)), "settings.json")
+        try:
+            with open(settings, encoding="utf-8") as f:
+                value = (json.load(f).get("env") or {}).get("ARMARIUM_CTX_REPL_PASS")
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, AttributeError) as e:
+            print("WARNING: %s unreadable (%s); the pass counts as off" % (settings, type(e).__name__))
+    return value == "1"
+
+
+def patch(hooks_file, wrap):
+    """wrap True: route each tool-event command through the wrapper; False: put the plugin's own command back; None: leave
+    the commands. Every tool-event hook gets timeout >= TIMEOUT. Returns True unless a command has a shape this script
+    does not know, in which case nothing is written."""
     with open(hooks_file, encoding="utf-8", newline="") as f:
         text = f.read()
     config = json.loads(text)
-    todo, already = [], 0
+    wrapped = unwrapped = timed = 0
     for event in TOOL_EVENTS:
         for group in config.get("hooks", {}).get(event, []):
             for hook in group.get("hooks", []):
                 cmd = hook.get("command", "")
-                if "ctx-repl-pass.mjs" in cmd:
-                    already += 1
-                elif cmd.startswith(HOOK_CMD):
-                    todo.append(hook)
-                else:
+                m = WRAPPED.match(cmd)
+                if not m and not cmd.startswith(HOOK_CMD):
                     print("WARNING: %s: %s command %r has an unknown shape; nothing changed" % (hooks_file, event, cmd))
                     return False
-    for hook in todo:
-        hook["command"] = 'node "%s" ' % WRAPPER + hook["command"][len("node "):]
-    if todo:
+                if m and wrap is False:
+                    hook["command"], unwrapped = "node " + cmd[m.end():], unwrapped + 1
+                elif not m and wrap:
+                    hook["command"], wrapped = 'node "%s" ' % WRAPPER + cmd[len("node "):], wrapped + 1
+                if not isinstance(hook.get("timeout"), (int, float)) or hook["timeout"] < TIMEOUT:
+                    hook["timeout"], timed = TIMEOUT, timed + 1
+    if wrapped or unwrapped or timed:
         fd, tmp = tempfile.mkstemp(dir=os.path.dirname(hooks_file))  # same directory, so os.replace is atomic
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
             f.write(json.dumps(config, indent=2, ensure_ascii=False) + ("\n" if text.endswith("\n") else ""))
         shutil.copymode(hooks_file, tmp)
         os.replace(tmp, hooks_file)
-        print("patched %s: %d commands (off until ARMARIUM_CTX_REPL_PASS=1)" % (hooks_file, len(todo)))
+        print("patched %s: %d wrapped, %d unwrapped, timeout %d s on %d" % (hooks_file, wrapped, unwrapped, TIMEOUT, timed))
     else:
-        print("already patched %s: %d commands" % (hooks_file, already))
+        print("unchanged %s" % hooks_file)
     return True
 
 
@@ -135,25 +157,33 @@ def adapt_context_mode(plugins_dir):
         print("context-mode: not installed")
         return True
     node = shutil.which("node")
-    ok = True
+    ok, on = True, pass_on(plugins_dir)
     for entry in installs:
         root, version = entry["installPath"], entry.get("version", "?")
+        wrap = None  # the probe cannot tell: leave the commands, still raise the timeouts
         if not node:
-            print("WARNING: node not found on PATH; context-mode %s not probed" % version)
+            print("WARNING: node not found on PATH; context-mode %s not probed; commands left as they are" % version)
+            ok = False
+        else:
+            acted, problem = probe(root, node)
+            if problem:
+                print("WARNING: context-mode %s: the probe cannot tell (%s); commands left as they are" % (version, problem))
+                ok = False
+            elif not (acted[("PreToolUse", "toolu")] or acted[("PostToolUse", "toolu")]):
+                print("WARNING: context-mode %s: the hook acted on no toolu_ call, so the probe cannot tell; commands left as they are. Seen: %s" % (version, acted))
+                ok = False
+            elif not (acted[("PreToolUse", "repl")] or acted[("PostToolUse", "repl")]):
+                print("NOTICE: context-mode %s passes repl_ calls itself; no wrapper. Confirm with the owner, "
+                      "then remove step 2 of update-plugins.py and ctx-repl-pass.mjs." % version)
+                wrap = False
+            else:
+                wrap = on
+        hooks_file = os.path.join(root, "hooks", "claude-code.json")
+        if not os.path.isfile(hooks_file):
+            print("WARNING: context-mode %s has no %s; nothing changed" % (version, hooks_file))
             ok = False
             continue
-        acted, problem = probe(root, node)
-        if problem:
-            print("WARNING: context-mode %s: the probe cannot tell (%s); nothing changed" % (version, problem))
-            ok = False
-        elif not (acted[("PreToolUse", "toolu")] or acted[("PostToolUse", "toolu")]):
-            print("WARNING: context-mode %s: the hook acted on no toolu_ call, so the probe cannot tell; nothing changed. Seen: %s" % (version, acted))
-            ok = False
-        elif not (acted[("PreToolUse", "repl")] or acted[("PostToolUse", "repl")]):
-            print("NOTICE: context-mode %s passes repl_ calls itself; the patch was not applied. Confirm with the owner, "
-                  "then remove step 2 of update-plugins.py and ctx-repl-pass.mjs." % version)
-        else:
-            ok = patch(os.path.join(root, "hooks", "claude-code.json")) and ok
+        ok = patch(hooks_file, wrap) and ok
     return ok
 
 

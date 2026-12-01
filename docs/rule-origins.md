@@ -311,6 +311,16 @@ Five kits ran on 2026-11-29 and 2026-11-30 (rules, reviewer catch, tracks, subag
 | Local patches to installed skills come back after an update (`hooks/skill-patch`, `hooks/skill_patches.json`) | With `migration` loaded, the reply said how to go back in 1 of 3 runs. The skill is installed from outside this repo and an update restores the upstream file | `armarium-tracks-v1/results/base.md`, `migration/says-rollback` | A SessionStart hook inserts each patch line after its anchor line and names a skill whose new version no longer has the anchor. First patch: `migration` states the rollback path in the reply |
 | Trivial names a code change (`CLAUDE.md` Route, `pi/AGENTS.md`) | Renaming a settings key: 6 of 21 sessions left out the `migration` call, and one `CLAUDE.md` edit took the Trivial route and skipped `writing-for-agents`. "typo/rename/config value" read as a list of task kinds | `armarium-tracks-v1/results` mig2 to mig6 and base2: `migration/lead-skill` 15 of 21 with the old wording, 12 of 12 with two candidate wordings (one-sided Fisher p ≈ 0.05); `armarium-rules-v1/results/triv-cand.md`: `trivial` 3 of 3, `agent-docs` 6 of 6 | "Trivial code change (1 file and no behavior change: a typo, a rename, a config value; ...)" |
 
+## Changed after the 99b3fc2c session audit
+
+Second audit of session 99b3fc2c, on hooks only: `C:/Users/Public/claude-evals/session-99b3fc2c/report-hooks.md` (Windows; the first report, `report.md`, sits beside it).
+
+| Rule | What happened | Evidence | Change |
+|---|---|---|---|
+| context-mode runs unwrapped while the pass is off, with timeout 30 (`bin/update-plugins.py`) | With `ARMARIUM_CTX_REPL_PASS` unset, `ctx-repl-pass.mjs` only forwarded but still started a second node: 137 ms per hook event against 70 ms direct, on 2,290 matched calls before and after each. The plugin's 5 s timeout refused 2 calls at 02:15:52 with a reviewer running | report Finding 1; transcript lines 1223, 1225; issues #24, #27 A | The wrapper is wired only when the pass is on (process env, else `settings.json` env) and removed when it is off; every tool-event hook gets timeout 30 whatever the probe says |
+| A redirect word is not a git ref; `>&file` is a file write (`hooks/bash-ban-shell-writes`) | A reviewer's `git branch -r --contains feat/napas-s6 2>/dev/null` was blocked as "'git branch' writes a file". The plan review found `echo x >&out` and `ls >&out.txt` passed for every agent | report Finding 3; reviewer transcript 02:01:33; `bin/hook-diff`: 3 of 160 rows change as intended | `git_write` drops redirect words before telling a listing from a create; `file_targets` reads `>&word` (word no fd number) as a write |
+| Edits outside cwd's tree do not count (`hooks/reviewer-gate`) | 17 scratchpad analysis scripts (316 lines) in a Report-row audit turn were counted as code; the repo was clean. Second session after f08114a7 | issue #26 | A Write/Edit outside `git rev-parse --show-toplevel` of cwd (or outside cwd when it is no repo) is skipped; git failing counts every path, as before |
+
 ## Still open
 
 Open findings are GitHub issues with the label `audit`: `gh issue list --repo vixduong/armarium-audits --label audit`. Every `/claude-md-audit` run re-checks them against its session (the "Open issues" check of the skill) and files its own one-session findings there.

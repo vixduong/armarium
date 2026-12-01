@@ -28,6 +28,22 @@ def lines(s): return len(str(s or "").splitlines())
 
 def key(p): return os.path.normcase(os.path.realpath(p))  # git and transcript agree (macOS /private/var, Windows slashes)
 
+def scope(cwd):
+    """key() of the tree whose files are this turn's code: cwd's work tree, else cwd; None (every path counts) when unknown."""
+    if not cwd:
+        return None
+    try:
+        top = subprocess.run([which("git"), "-C", cwd, "rev-parse", "--show-toplevel"], capture_output=True, timeout=3).stdout
+        return key(top.decode("utf-8", "replace").strip() or cwd)
+    except Exception:  # no git, a timeout: count every path, as before
+        return None
+
+def inside(root, p):
+    try:
+        return root is None or os.path.commonpath([root, p]) == root  # armarium-pi is not under armarium
+    except ValueError:  # another drive on Windows
+        return False
+
 def git_changes(cwd, since):
     """({key(path): changed lines}, complete) for non-doc files in cwd's work tree modified at or after `since` (epoch s).
     complete is False when the scan stopped early, the turn being past Small already."""
@@ -64,6 +80,7 @@ try:
     data = json.loads(sys.stdin.buffer.read().decode("utf-8"))
     if data.get("stop_hook_active"):
         sys.exit(0)
+    root = scope(data.get("cwd"))  # a Write to the scratchpad or /tmp is not the turn's code (issue #26)
     per_file, flow, reviewed, since, rows = {}, False, False, None, []
     after_edit = False  # whether a transcript edit of this turn preceded a review
     sec_reviewer = sec_skill = False  # step 8: `git rev-parse origin/HEAD` succeeds → `security-review`, not a security-only reviewer
@@ -103,7 +120,9 @@ try:
                 if name in ("Write", "Edit", "MultiEdit") and not path.lower().endswith(DOCS):
                     n = lines(inp.get("content")) if name == "Write" else sum(
                         lines(e.get("old_string")) + lines(e.get("new_string")) for e in (inp.get("edits") or [inp]))
-                    path = key(path) if path else path
+                    path = key(os.path.join(data.get("cwd") or "", path)) if path else path
+                    if path and not inside(root, path):
+                        continue
                     per_file[path] = per_file.get(path, 0) + n
                 elif name in ("Agent", "Task") and inp.get("subagent_type") == "reviewer":
                     reviewed = True

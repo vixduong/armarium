@@ -81,8 +81,11 @@ MODES = {"all": ("", "true"), "toolu-only": ("", TOOLU), "none": ("", "false"),
          "repl-pre-only": ("", TOOLU + ' || call.hook_event_name === "PreToolUse"')}
 
 
-def plugins_dir(mode, hooks=HOOKS_JSON, extra=()):
-    d = tmpdir()
+def plugins_dir(mode, hooks=HOOKS_JSON, extra=(), settings=None):
+    d = os.path.join(tmpdir(), "plugins")  # update-plugins.py reads settings.json beside the plugins dir
+    if settings is not None:
+        with open(os.path.join(os.path.dirname(d), "settings.json"), "w") as f:
+            f.write(settings)
     root = os.path.join(d, "cache", "context-mode", "context-mode", "9.9.9")
     os.makedirs(os.path.join(root, "hooks"))
     with open(os.path.join(root, "hook.mjs"), "w", newline="\n") as f:
@@ -108,7 +111,11 @@ def add_installs(d, plugin_id, *paths):
     write_installed(d, data["plugins"])
 
 
-def update(d, *args, env=None, stdin=None):
+def update(d, *args, env=None, stdin=None, pass_env=None):
+    if env is None:  # the caller's session may have the pass on: each case sets it, or it is off
+        env = {k: v for k, v in os.environ.items() if k != "ARMARIUM_CTX_REPL_PASS"}
+        if pass_env is not None:
+            env["ARMARIUM_CTX_REPL_PASS"] = pass_env
     p = subprocess.run([sys.executable, "-I", UPDATE, "--plugins-dir", d, *args], capture_output=True, text=True, env=env, stdin=stdin)
     return p.returncode, p.stdout + p.stderr
 
@@ -118,41 +125,62 @@ def read(path):
         return f.read()
 
 
+TOOL = ("PreToolUse", "PostToolUse", "PostToolUseFailure")
+def hooks_of(hj):
+    got = json.loads(read(hj))["hooks"]
+    return ([got[e][0]["hooks"][0]["command"] for e in TOOL], [got[e][0]["hooks"][0]["timeout"] for e in TOOL],
+            got["SessionStart"][0]["hooks"][0]["command"], got["SessionStart"][0]["hooks"][0]["timeout"])
+
+d, hj = plugins_dir("all")
+rc, out = update(d, "--no-update", pass_env="1")
+want = 'node "%s" "%s/hook.mjs" --agent claude-code' % (WRAPPER.replace(os.sep, "/"), ROOT_VAR)
+check("U1 pass on: three tool events wrapped with timeout 30, SessionStart untouched",
+      (rc, "patched" in out, hooks_of(hj)), (0, True, ([want] * 3, [30] * 3, CMD, 5)))
+once = read(hj)
+rc, out = update(d, "--no-update", pass_env="1")
+check("U1 second run: unchanged, bytes unchanged", (rc, "unchanged" in out, read(hj) == once), (0, True, True))
+rc, out = update(d, "--no-update")
+check("U10 pass off: a wrapped file goes back to the plugin's own command", (rc, "patched" in out, hooks_of(hj)), (0, True, ([CMD] * 3, [30] * 3, CMD, 5)))
+
 d, hj = plugins_dir("all")
 rc, out = update(d, "--no-update")
-want = 'node "%s" "%s/hook.mjs" --agent claude-code' % (WRAPPER.replace(os.sep, "/"), ROOT_VAR)
-got = json.loads(read(hj))["hooks"]
-check("U1 three tool events patched, SessionStart untouched",
-      (rc, "patched" in out and "3 commands" in out, [got[e][0]["hooks"][0]["command"] for e in ("PreToolUse", "PostToolUse", "PostToolUseFailure")], got["SessionStart"][0]["hooks"][0]["command"]),
-      (0, True, [want] * 3, CMD))
-once = read(hj)
+check("U9 pass off: commands stay the plugin's own, timeout 30", (rc, hooks_of(hj)), (0, ([CMD] * 3, [30] * 3, CMD, 5)))
+
+d, hj = plugins_dir("all", settings=json.dumps({"env": {"ARMARIUM_CTX_REPL_PASS": "1"}}))
 rc, out = update(d, "--no-update")
-check("U1 second run: already patched, bytes unchanged", (rc, "already patched" in out, read(hj) == once), (0, True, True))
+check("U11 pass on in settings.json env: wrapped", (rc, hooks_of(hj)[0]), (0, [want] * 3))
+
+d, hj = plugins_dir("all", settings="{not json")
+rc, out = update(d, "--no-update")
+check("U12 settings.json that does not parse: WARNING, pass off", (rc, "WARNING" in out, hooks_of(hj)[0]), (0, True, [CMD] * 3))
+
+d, hj = plugins_dir("all")
+os.remove(hj)
+rc, out = update(d, "--no-update")
+check("U13 an install without hooks/claude-code.json: WARNING, exit 1, no traceback", (rc, "WARNING" in out, "Traceback" in out), (1, True, False))
 
 d, hj = plugins_dir("toolu-only")
-before = read(hj)
-rc, out = update(d, "--no-update")
-check("U2 upstream passes repl_ itself: NOTICE, file unchanged", (rc, "NOTICE" in out, read(hj) == before), (0, True, True))
+rc, out = update(d, "--no-update", pass_env="1")
+check("U2 upstream passes repl_ itself: NOTICE, commands unchanged, timeout 30", (rc, "NOTICE" in out, hooks_of(hj)), (0, True, ([CMD] * 3, [30] * 3, CMD, 5)))
 
 d, hj = plugins_dir("none")
-before = read(hj)
-rc, out = update(d, "--no-update")
-check("U3 hook never acts: WARNING, file unchanged", (rc, "WARNING" in out, read(hj) == before), (1, True, True))
+rc, out = update(d, "--no-update", pass_env="1")
+check("U3 hook never acts: WARNING, commands unchanged, timeout 30", (rc, "WARNING" in out, hooks_of(hj)), (1, True, ([CMD] * 3, [30] * 3, CMD, 5)))
 
 odd = json.loads(json.dumps(HOOKS_JSON))
 odd["hooks"]["PreToolUse"][0]["hooks"][0]["command"] = 'node "%s/other.mjs"' % ROOT_VAR
 d, hj = plugins_dir("all", odd)
 before = read(hj)
-rc, out = update(d, "--no-update")
+rc, out = update(d, "--no-update", pass_env="1")
 check("U4 unknown command shape: WARNING, file unchanged", (rc, "WARNING" in out, read(hj) == before), (1, True, True))
 
 d, hj = plugins_dir("repl-fails")
-before = read(hj)
-rc, out = update(d, "--no-update")
-check("U7 hook exits 1 on repl_ ids: WARNING, file unchanged", (rc, "WARNING" in out, "NOTICE" in out, read(hj) == before), (1, True, False, True))
+rc, out = update(d, "--no-update", pass_env="1")
+check("U7 hook exits 1 on repl_ ids: WARNING, commands unchanged", (rc, "WARNING" in out, "NOTICE" in out, hooks_of(hj)[0]), (1, True, False, [CMD] * 3))
 
 d, hj = plugins_dir("repl-pre-only")
-rc, out = update(d, "--no-update")
+before = read(hj)
+rc, out = update(d, "--no-update", pass_env="1")
 check("U8 partial support (Pre only): patched", (rc, "patched" in out, "NOTICE" in out, read(hj) != before), (0, True, False, True))
 
 if os.name != "nt":
