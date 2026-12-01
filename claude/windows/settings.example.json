@@ -111,14 +111,6 @@
             "type": "command",
             "command": "C:/Users/YOU/AppData/Roaming/uv/data/python/cpython-3.13-windows-x86_64-none/python.exe",
             "args": [
-              "C:/Users/YOU/.claude/hooks/armarium-links"
-            ],
-            "timeout": 30
-          },
-          {
-            "type": "command",
-            "command": "C:/Users/YOU/AppData/Roaming/uv/data/python/cpython-3.13-windows-x86_64-none/python.exe",
-            "args": [
               "C:/Users/YOU/.claude/hooks/memory_repo_symlink.py"
             ],
             "timeout": 30

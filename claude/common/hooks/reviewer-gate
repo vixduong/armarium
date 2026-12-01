@@ -13,7 +13,7 @@
 # A non-Small code diff whose turn names only prose rows (Agent docs, Writing, Report, ...) also needs the Code row, reviewed
 # or not: a generator or script inside a docs task gets no plan or red test otherwise.
 # Self-test: python3 -I ~/.claude/hooks/test_reviewer_gate.py
-import json, os, re, subprocess, sys
+import functools, json, os, re, subprocess, sys
 from datetime import datetime
 from path_only import which
 
@@ -33,10 +33,14 @@ def scope(cwd):
     if not cwd:
         return None
     try:
-        top = subprocess.run([which("git"), "-C", cwd, "rev-parse", "--show-toplevel"], capture_output=True, timeout=3).stdout
-        return key(top.decode("utf-8", "replace").strip() or cwd)
+        return key(toplevel(cwd) or cwd)
     except Exception:  # no git, a timeout: count every path, as before
         return None
+
+@functools.lru_cache(maxsize=None)
+def toplevel(cwd):
+    """cwd's work tree root as git prints it, "" outside one. Cached: scope() and git_changes() both need it (~50 ms a git start)."""
+    return subprocess.run([which("git"), "-C", cwd, "rev-parse", "--show-toplevel"], capture_output=True, timeout=3).stdout.decode("utf-8", "replace").strip()
 
 def inside(root, p):
     try:
@@ -48,7 +52,7 @@ def git_changes(cwd, since):
     """({key(path): changed lines}, complete) for non-doc files in cwd's work tree modified at or after `since` (epoch s).
     complete is False when the scan stopped early, the turn being past Small already."""
     def git(*a): return subprocess.run([which("git"), "-C", cwd, *a], capture_output=True, timeout=3).stdout.decode("utf-8", "replace")
-    top = git("rev-parse", "--show-toplevel").strip()
+    top = toplevel(cwd)
     if not top:
         return {}, True
     numstat = {}

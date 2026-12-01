@@ -18,11 +18,11 @@ check("deny Read(**/.env)", "Read(**/.env)" in s.get("permissions", {}).get("den
 check("defaultMode kept", s.get("permissions", {}).get("defaultMode") == "auto")
 check("worktree.baseRef is fresh", s.get("worktree", {}).get("baseRef") == "fresh")
 check("statusLine runs statusline.py", s.get("statusLine", {}).get("command", "").endswith("/.claude/statusline.py"))
-start = [h["command"] for g in s.get("hooks", {}).get("SessionStart", []) for h in g["hooks"]]
-for want in ("hooks/armarium-links", "hooks/skill-model-invocable review-animations", "hooks/skill-patch",  # new
+start = [" ".join([h["command"]] + h.get("args", [])) for g in s.get("hooks", {}).get("SessionStart", []) for h in g["hooks"]]  # exec form: the hook is in args
+for want in ("hooks/skill-model-invocable review-animations", "hooks/skill-patch",  # new
              "hooks/memory_repo_symlink.py", "hooks/cbm_session_reminder.py", "hooks/codemode_ponytail_band.py"):  # kept
     check("SessionStart runs " + want, any(c.endswith(want) or want + " " in c for c in start))
-check("armarium-links runs first", bool(start) and start[0].endswith("hooks/armarium-links"))
+check("armarium-links not called: a copy install never links", not any(c.endswith("hooks/armarium-links") for c in start))
 
 # every ~/.claude path a hook or the status line calls exists
 cmds = [h["command"] for ev in s.get("hooks", {}).values() for g in ev for h in g["hooks"]] + [s.get("statusLine", {}).get("command", "")]

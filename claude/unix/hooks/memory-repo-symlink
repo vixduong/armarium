@@ -6,10 +6,14 @@ set -euo pipefail
 cwd="${CLAUDE_PROJECT_DIR:-$PWD}"
 
 # Only operate inside git repos.
-repo_root="$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null || true)"
+# One git start, not two: line 1 is the top level, line 2 the common dir.
+out="$(git -C "$cwd" rev-parse --show-toplevel --path-format=absolute --git-common-dir 2>/dev/null || true)"
+repo_root="${out%%$'\n'*}"
 [ -n "$repo_root" ] || exit 0
-# In a linked worktree, use the main checkout so memory outlives the worktree.
-common="$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+# In a linked worktree, use the main checkout so memory outlives the worktree. Git before 2.31 echoes
+# --path-format=absolute as line 2, which is no .git dir, so the top level stays.
+common="${out#*$'\n'}"
+common="${common%%$'\n'*}"
 [ "${common##*/}" = ".git" ] && repo_root="${common%/.git}"
 
 # Encode path the way Claude Code does: /, . and a space become - (as the Windows port does)

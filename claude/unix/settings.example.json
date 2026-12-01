@@ -54,12 +54,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/.claude/hooks/bash-ban-raw-tools",
-            "timeout": 15
-          },
-          {
-            "type": "command",
-            "command": "~/.claude/hooks/bash-ban-shell-writes",
+            "command": "~/.claude/hooks/bash_gate.py",
             "timeout": 15
           },
           {
@@ -126,7 +121,7 @@
           },
           {
             "type": "command",
-            "command": "~/.claude/hooks/codemode-ponytail-band",
+            "command": "~/.claude/hooks/codemode_ponytail_band.py",
             "timeout": 5
           }
         ]

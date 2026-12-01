@@ -5,14 +5,11 @@
 | Here | Port of (in `claude/unix/`) |
 |---|---|
 | `statusline.py` | `statusline-command.sh` |
-| `hooks/bash-ban-raw-tools.py` | `hooks/bash-ban-raw-tools`; the matcher is `Bash\|PowerShell`, so it also bans `Get-Content`, `Select-String`, `findstr` |
 | `hooks/run_cli_hook.py` | `hooks/run-cli-hook`, for the per-call `rtk hook claude` |
-| `hooks/bash_gate.py` | the three Bash hooks of the unix settings in one process: runs `bash-ban-raw-tools.py` and `bash-ban-shell-writes` in-process on the same input, then `run_cli_hook.py rtk hook claude` if neither blocks. Each `python.exe` start counts against the hook timeout on a slow machine |
 | `hooks/cbm_session_reminder.py` | `hooks/cbm-session-reminder`; a stale cache is replayed at once and refreshed in the background |
 | `hooks/memory_repo_symlink.py` | `hooks/memory-repo-symlink` (a junction, so no admin rights are needed) |
-| `hooks/codemode_ponytail_band.py` | `hooks/codemode-ponytail-band`; its self-test is `claude/common/hooks/test_codemode_ponytail_band.py`, which runs this port on Windows |
 
-`agent-no-downgrade`, `bash-ban-shell-writes`, `flow-skill-check`, `reviewer-gate`, `write-fold-guard`, `skill-model-invocable`, `skill-patch` and `armarium-links` are Python and run as they are, called with `python.exe`. The ones that start `git` find it with `path_only.py`, which reads only the absolute PATH entries, because Windows would otherwise run a `git.exe` from the project folder.
+`agent-no-downgrade`, `bash-ban-shell-writes`, `flow-skill-check`, `reviewer-gate`, `write-fold-guard`, `skill-model-invocable`, `skill-patch` and `codemode_ponytail_band.py` are Python and run as they are, called with `python.exe`. So is `hooks/bash_gate.py`, which unix shares: here it gets `rtk hook claude` as arguments, so the two bans (`bash-ban-shell-writes`, `bash-ban-raw-tools.py`) and `run_cli_hook.py` run in one `python.exe`, and the `Bash|PowerShell` matcher makes the reader ban cover `Get-Content`, `Select-String` and `findstr` too. `armarium-links` is copied but not called: it acts only when `~/.claude/CLAUDE.md` is a symlink, and `install.ps1` copies files. The ones that start `git` find it with `path_only.py`, which reads only the absolute PATH entries, because Windows would otherwise run a `git.exe` from the project folder.
 
 ## Install
 

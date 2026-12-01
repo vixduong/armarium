@@ -67,14 +67,15 @@ def make_link(link, target):
 
 def main():
     cwd = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
-    top = git(cwd, "rev-parse", "--show-toplevel")
-    if not top:
+    out = git(cwd, "rev-parse", "--show-toplevel", "--path-format=absolute", "--git-common-dir")  # one git start (~50 ms), not two
+    if not out:
         return 0
-    root = os.path.normpath(top).rstrip("\\/")
-    # In a linked worktree, use the main checkout so memory outlives the worktree.
-    common = git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
-    if common:
-        common = os.path.normpath(common).rstrip("\\/")
+    lines = out.splitlines()
+    root = os.path.normpath(lines[0]).rstrip("\\/")
+    # In a linked worktree, use the main checkout so memory outlives the worktree. Git before 2.31 echoes
+    # --path-format=absolute as line 2, which is no .git folder, so the top level stays, as with two calls.
+    if len(lines) > 1:
+        common = os.path.normpath(lines[1]).rstrip("\\/")
         if os.path.basename(common) == ".git":
             root = os.path.dirname(common)
     # shortcut: slug rule inferred from observed project dir names; if it mismatches we simply do nothing (no junk dirs).

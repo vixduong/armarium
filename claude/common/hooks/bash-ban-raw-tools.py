@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-# PreToolUse Bash/PowerShell gate, Windows (Python port of bash-ban-raw-tools.ps1, whose PowerShell start cost ~860 ms a call).
+# PreToolUse Bash/PowerShell ban, run by bash_gate.py on Windows and unix (Python port of the bash and .ps1 hooks; the .ps1 start cost ~860 ms a call).
 # Blocks a command whose first word is cat/head/tail/find/grep/rg/wc, or Get-Content/gc/type/Select-String/sls/findstr
 # (type only in PowerShell: in Bash it is a builtin). rtk wrappers pass. When rtk resolves, readers pass too: the rtk hook
 # rewrites them. A '| head'/'| tail' after a reader always blocks. Matching is case-insensitive, as PowerShell's was.
-# Escape hatch: %TEMP%\bash-raw-unlock-<parent pid>, valid 10 min. Fail-open: any parse/IO error lets the call through.
+# Escape hatch: %TEMP%\bash-raw-unlock-<parent pid> (unix: /tmp/bash-raw-unlock-<parent pid>), valid 10 min.
+# Fail-open: any parse/IO error lets the call through; an rtk probe that fails counts as no rtk (the reader is blocked).
 # Self-test: python -I test_bash_ban_raw_tools.py
 import json, os, re, sys, time
 
@@ -16,6 +17,17 @@ MSGS = [
     (r"^(grep|rg|Select-String|sls|findstr)$", "BLOCKED '{0}'. Use the Grep tool (pattern, glob, output_mode) if listed, else ctx_execute(language:'shell')."),
     (r"^wc$", "BLOCKED 'wc'. If you need line count, Read the file (line count is visible) or pipe via 'rtk wc'."),
 ]
+
+
+def unix_rtk(here):
+    """True when run-cli-hook beside this hook resolves rtk (PATH, then the installer dirs a hook's PATH lacks).
+    No answer (missing, not executable, hung) counts as no rtk, so the reader is blocked, as the bash hook did."""
+    import subprocess
+    try:
+        return subprocess.run([os.path.join(here, "run-cli-hook"), "--which", "rtk"], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def main():
@@ -38,7 +50,7 @@ def main():
 
     # Unlock is per session and absent from the block messages: it is for the user.
     # Expires after 10 min; a future mtime (clock skew, forged) counts as expired.
-    temp = os.environ.get("TEMP")
+    temp = os.environ.get("TEMP") if os.name == "nt" else "/tmp"  # as bash-ban-shell-writes
     if temp:
         unlock = os.path.join(temp, "bash-raw-unlock-%d" % os.getppid())
         try:
@@ -66,11 +78,16 @@ def main():
 
     # The rtk PreToolUse hook rewrites these into compact `rtk ...` forms, so blocking here only costs a turn.
     # A Code Mode REPL call skips rtk (run_cli_hook.from_repl) and runs them raw on purpose: a script reads the output.
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I leaves the script dir off sys.path
-    sys.dont_write_bytecode = True  # no __pycache__ in the hooks folder (install.ps1 would copy it)
-    from run_cli_hook import resolve
-    if resolve("rtk"):
-        return 0
+    here = os.path.dirname(os.path.abspath(__file__))  # abspath: armarium-links installs per-file links, run-cli-hook sits beside the link
+    if os.name != "nt":
+        if unix_rtk(here):
+            return 0
+    else:
+        sys.path.insert(0, here)  # -I leaves the script dir off sys.path
+        sys.dont_write_bytecode = True  # no __pycache__ in the hooks folder (install.ps1 would copy it)
+        from run_cli_hook import resolve
+        if resolve("rtk"):
+            return 0
 
     for pat, msg in MSGS:
         if re.match(pat, first, re.I):

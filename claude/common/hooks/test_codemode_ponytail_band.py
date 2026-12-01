@@ -2,15 +2,13 @@
 Builds a fake HOME with a ponytail install record, so the real plugin cache is never read or changed."""
 import json, os, subprocess, sys, tempfile
 
-# the hook beside this test once installed, else in this repo's claude/unix/hooks (claude/windows/hooks on Windows, a Python port)
+# the Python hook beside this test (one hook for both OSes); on unix also the shim an older settings.json calls
 here = os.path.dirname(os.path.abspath(__file__))
-if sys.platform == "win32":
-    HOOK = [sys.executable, next(p for p in (os.path.join(here, "codemode_ponytail_band.py"), os.path.join(here, "..", "..", "windows", "hooks", "codemode_ponytail_band.py")) if os.path.exists(p))]
-else:
-    HOOK = [next(p for p in (os.path.join(here, "codemode-ponytail-band"), os.path.join(here, "..", "..", "unix", "hooks", "codemode-ponytail-band")) if os.path.exists(p))]
+HOOK = [sys.executable, os.path.join(here, "codemode_ponytail_band.py")]
+SHIM = next((p for p in (os.path.join(here, "codemode-ponytail-band"), os.path.join(here, "..", "..", "unix", "hooks", "codemode-ponytail-band")) if os.path.exists(p)), None)
 
 
-def run(hooks_field, code_mode, registered=True):
+def run(hooks_field, code_mode, registered=True, hook=HOOK):
     home = tempfile.mkdtemp()
     plugin = os.path.join(home, "cache", "ponytail", "5.3.3")
     os.makedirs(os.path.join(plugin, ".claude-plugin"))
@@ -23,7 +21,7 @@ def run(hooks_field, code_mode, registered=True):
     env = {"HOME": home, "PATH": os.environ["PATH"], "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": code_mode}
     if sys.platform == "win32":  # PowerShell reads USERPROFILE, and needs SystemRoot to start
         env.update(USERPROFILE=home, SystemRoot=os.environ["SystemRoot"])
-    p = subprocess.run(HOOK, input="{}", capture_output=True, text=True, env=env)
+    p = subprocess.run(hook, input="{}", capture_output=True, text=True, env=env)
     return p.returncode, p.stdout.strip()
 
 
@@ -56,4 +54,9 @@ for case in SILENT:
     ok = rc == 0 and out == ""
     fails += not ok
     print("silent" + (" ok  " if ok else " FAIL"), case[1:], out[:60])
+if sys.platform != "win32" and SHIM:
+    rc, out = run(BAND, "1", hook=["/bin/sh", SHIM])
+    ok = rc == 0 and "claude-band.json" in json.loads(out or "{}").get("systemMessage", "")
+    fails += not ok
+    print("shim  " + ("ok  " if ok else "FAIL"), out[:60])
 sys.exit(1 if fails else 0)
