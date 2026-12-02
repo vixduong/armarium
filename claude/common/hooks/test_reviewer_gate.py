@@ -1,5 +1,6 @@
 """Self-test for reviewer-gate: python3 -I ~/.claude/hooks/test_reviewer_gate.py"""
 import json, os, subprocess, sys, tempfile
+from datetime import datetime, timezone
 os.environ.pop("GIT_INDEX_FILE", None)  # a path-limited `git commit` exports it to its pre-commit hook; the temp repos here need their own index
 os.environ.pop("CLAUDE_PROJECT_DIR", None)  # set under Claude Code: the hook would also scan that repo; a case passes project= instead
 sys.stdout.reconfigure(encoding="utf-8")
@@ -130,6 +131,30 @@ with tempfile.TemporaryDirectory() as repo:
     lines_file(os.path.join(repo, "u.js"), 5)
     r = run([prompt("go", T0), asst(FLOW), asst(agent("reviewer")), asst(edit(os.path.join(repo, "t.js"), 1, 1)), asst(text("done"))], cwd=repo)
     if blocked(r): fails += 1; print("FAIL another file only git sees: order unknown, review counts: %s" % (r,))
+# A tracked file the turn edited and put back (broken to prove a hook fires, then restored) is no diff; one it committed is.
+with tempfile.TemporaryDirectory() as repo:
+    k = os.path.join(repo, "k.js")
+    git(repo, "init", "-q"); lines_file(k, 10); git(repo, "add", "k.js")
+    git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "base")
+    BACK = [asst(FLOW, edit(k, 60, 60), edit(k, 60, 60)), asst(text("done"))]
+    r = run([prompt("go", LATER)] + BACK, cwd=repo)
+    if blocked(r): fails += 1; print("FAIL a file edited and restored to HEAD does not count: %s" % (r,))
+    r = run([prompt("go", T0)] + BACK, cwd=repo)
+    if not blocked(r): fails += 1; print("FAIL a file edited and committed in the turn counts: %s" % (r,))
+    ct = int(subprocess.run(["git", "-C", repo, "log", "-1", "--format=%ct"], capture_output=True, text=True).stdout)
+    same = datetime.fromtimestamp(ct + 0.7, timezone.utc).isoformat().replace("+00:00", "Z")  # %ct drops the fraction: the commit may be 0.2 s after this prompt
+    r = run([prompt("go", same)] + BACK, cwd=repo)
+    if not blocked(r): fails += 1; print("FAIL a commit in the prompt's own second counts as made in the turn: %s" % (r,))
+    lines_file(k, 12)
+    r = run([prompt("go", LATER)] + BACK, cwd=repo)
+    if not blocked(r): fails += 1; print("FAIL a file still changed counts at its transcript figure: %s" % (r,))
+    git(repo, "checkout", "-q", "--", "k.js")
+    # an untracked log some hook wrote is data; the same file written by the turn is the turn's
+    lines_file(os.path.join(repo, "audit.jsonl"), 300); lines_file(os.path.join(repo, "run.log"), 300)
+    r = run(REPL_TURN, cwd=repo)
+    if blocked(r): fails += 1; print("FAIL untracked .jsonl and .log files are data, not code: %s" % (r,))
+    r = run([prompt("go", T0), asst(FLOW, write(os.path.join(repo, "audit.jsonl"), 300)), asst(text("done"))], cwd=repo)
+    if not blocked(r): fails += 1; print("FAIL a .jsonl the turn wrote counts: %s" % (r,))
 # Step 8: a security-only reviewer stands in for `security-review` only when origin/HEAD does not resolve in the cwd.
 def sec_agent(): return {"type": "tool_use", "name": "Agent", "input": {"subagent_type": "reviewer", "prompt": "SECURITY-ONLY review of the diff"}}
 SEC_REPL = repl("await tools.Agent({subagent_type: 'reviewer', prompt: 'SECURITY-ONLY review of x.diff: authorization, IDOR'})")
