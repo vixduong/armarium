@@ -142,7 +142,7 @@ A `/doctor` run over the 50 newest sessions (2026-11-10 to 2026-11-18, every pro
 
 | Rule (where) | What happened | Evidence | Change |
 |---|---|---|---|
-| Docs/web: library/API docs → context7 first (`CLAUDE.md` Tools) | The line pointed at a plugin that no session used; the scan found the plugin's tools called 0 times, against 285 for `context-mode` and 63 for `codebase-memory-mcp`. It had 2 uses since install, the last on 2026-11-05 | `transcripts.txt` MCP counts; `pluginUsage` in `~/.claude.json` | Plugin set to `false` in both `settings.example.json` files and marked off by default in the README; the line now says WebSearch |
+| Docs/web: library/API docs → context7 first (`CLAUDE.md` Tools) | The line pointed at a plugin that no session used; the scan found the plugin's tools called 0 times, against 285 for `context-mode` and 63 for `codebase-memory-mcp`. It had 2 uses since install, the last on 2026-11-05 | `transcripts.txt` MCP counts; `pluginUsage` in `~/.claude.json` | Plugin removed from both `settings.example.json` files and from `docs/requirements.md`; the line now says WebSearch |
 
 ## Changed after the b672aeb0 session audit
 

@@ -161,7 +161,6 @@
   },
   "enabledPlugins": {
     "ponytail@ponytail": true,
-    "context7@claude-plugins-official": false,
     "humanizer@humanizer": true,
     "context-mode@context-mode": true,
     "hyperframes@hyperframes": false,

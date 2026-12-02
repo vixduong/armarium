@@ -11,7 +11,6 @@ The files above call out to other projects. None of them are copied here.
 | `ponytail` plugin | `settings.example.json` | [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) |
 | `humanizer` plugin | `settings.example.json`, writing flow | [blader/humanizer](https://github.com/blader/humanizer) |
 | `context-mode` plugin | `settings.example.json`, tool rules | [mksglu/context-mode](https://github.com/mksglu/context-mode) |
-| `context7` plugin | `settings.example.json` (off by default; optional docs lookups) | `claude-plugins-official` marketplace |
 | `hyperframes` plugin | Video row in `CLAUDE.md` (off by default) | [heygen-com/hyperframes](https://github.com/heygen-com/hyperframes) |
 | `lemo-opuscar` plugin | Video row in `CLAUDE.md` (off by default) | [lemomo-ai/lemo-opuscar](https://github.com/lemomo-ai/lemo-opuscar) |
 
