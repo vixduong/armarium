@@ -29,7 +29,7 @@ Skills named in `CLAUDE.md`:
 | `lean-build`, `surgical-patch`, `investigate-first`, `safe-refactor`, `migration` | [JuliusBrussee/caveman](https://github.com/JuliusBrussee/caveman) |
 | `ui-ux-pro-max` | [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) |
 | `remotion-best-practices` | [remotion-dev/skills](https://github.com/remotion-dev/skills) |
-| `security-review`, `update-config` | built into Claude Code |
+| `security-review` | built into Claude Code |
 | `artifact-design`, `dataviz` | built into the Claude desktop app |
 | `retro` | source not recorded. `claude-md-audit` reads its category list (step 3), so you need your own copy or must edit that step. |
 | `review-animations` | [emilkowalski/skills](https://github.com/emilkowalski/skills). It ships with `disable-model-invocation: true`, and the `skill-model-invocable` hook removes that line so the animation review steps in `CLAUDE.md` and `rules/` can call it. |

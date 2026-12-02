@@ -169,6 +169,7 @@ A wayfinder + bug-fix session on 2026-11-19 in a private Spring workspace ($11.1
 | `agents/codebase-memory.md`, `-auditor.md`, `-scout.md` | 0 calls in 254 local session transcripts |
 | `agents/tester.md`, `agents/evidence-auditor.md` | Issue #12: 0 calls in sessions 09dd1875 and 42fdba2c and in the 18 sessions of the lean-config-v1 kit, where every `Agent` call was `reviewer`. `explorer` stays |
 | The Cache hit check of `claude-md-audit` and the `cold cache write` lines of `session_audit.py` | The owner's choice, 2026-11-28: the check is replaced by "context-mode in Code Mode" (see the context-mode-pass kits below). The cost table keeps `cache_read` and `cache_wr` |
+| The Route row "Claude Code settings, hooks, permissions" (`CLAUDE.md`) | Claude Code's built-in `update-config` skill starts on such a request and carries the steps. Without the row the five checks of the kit 1 scenario stay 3 of 3 and the session still calls the skill (`armarium-rules-v1/results/uc-norow.md`); with no config at all the four behaviour checks pass too (`results/uc3.md`). Kit 1 without the row, 63 sessions: 100 of 105 checks 3 of 3, the other five in the report and writing rows and one grader miss (`results/norow-reg.md`, 2026-12-02). `pi/AGENTS.md` keeps its settings row: pi has no such built-in skill, and that row was not measured |
 
 ## Changed after the Floating Island eval
 
