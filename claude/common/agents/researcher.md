@@ -4,7 +4,7 @@ description: Read-only technical research subagent. Use for version-specific API
 tools: Read, Glob, Grep, WebFetch, WebSearch
 model: haiku
 effort: medium
-maxTurns: 60
+maxTurns: 20
 ---
 
 Answer one delegated question with evidence. Design and edits belong to the
