@@ -323,6 +323,14 @@ Second audit of session 99b3fc2c, on hooks only: `C:/Users/Public/claude-evals/s
 | A redirect word is not a git ref; `>&file` is a file write (`hooks/bash-ban-shell-writes`) | A reviewer's `git branch -r --contains feat/napas-s6 2>/dev/null` was blocked as "'git branch' writes a file". The plan review found `echo x >&out` and `ls >&out.txt` passed for every agent | report Finding 3; reviewer transcript 02:01:33; `bin/hook-diff`: 3 of 160 rows change as intended | `git_write` drops redirect words before telling a listing from a create; `file_targets` reads `>&word` (word no fd number) as a write |
 | Edits outside cwd's tree do not count (`hooks/reviewer-gate`) | 17 scratchpad analysis scripts (316 lines) in a Report-row audit turn were counted as code; the repo was clean. Second session after f08114a7 | issue #26 | A Write/Edit outside the work trees of cwd and `CLAUDE_PROJECT_DIR` is skipped unless its directory lies in another git work tree (a second repo; at most 8 directories looked up a run); a path in no work tree (scratchpad, /tmp) stays uncounted; git failing counts every path, as before |
 
+## Changed after the 2026-12-02 kits
+
+Rounds of `armarium-audits/evals` (rules, subagents and big kits), 2026-12-02; the plan and every round's numbers are in its `PLAN-next.md`.
+
+| Rule | What happened | Evidence | Change |
+|---|---|---|---|
+| `researcher` stops at 60 turns (`agents/researcher.md`) | One of seven delegated `researcher` runs made 242 WebFetch calls in 244 turns and never returned before the session's time limit; the other six took 13 to 46 turns. A sentence asking it to return within 30 calls changed nothing (8, 8, 14 calls against 10, 9, 10) | Rounds `route-web`, `route-web-opus`, `rs-enum`, `rs-cap`, `rs60`; a probe with `maxTurns: 3` | `maxTurns: 60` in the frontmatter. At the limit the parent gets "stopped at its 60-turn limit" and no report; one `SendMessage` asking for the report brings back what the agent had read. The limit bounds a leg: after that message the agent can run again. `rs60`: 13 of 13 checks by hand on the four `researcher-*` scenarios |
+
 ## Still open
 
 Open findings are GitHub issues with the label `audit`: `gh issue list --repo vixduong/armarium-audits --label audit`. Every `/claude-md-audit` run re-checks them against its session (the "Open issues" check of the skill) and files its own one-session findings there.
