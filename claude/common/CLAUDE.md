@@ -11,14 +11,14 @@ Write `Flow: <row>` before the first tool call (a question answered in chat need
 | UI in a repo: page, component, canvas or WebGL tool | Code flow + `~/.claude/rules/frontend.md` | none required; design skills optional per frontend gate | every width and state frontend gate step 4 lists shot and viewed; one missing → ✗ · motion in the diff → `review-animations` ran, Small included |
 | Scene by code in a repo: 3D or WebGL scene, illustration, shader or generative background | `~/.claude/rules/scene.md`: the look first; Code flow and its track skill start for the scene's systems after step 5's first look review | none; a reference video or link → suggest `/video-ref` | the reference pack's paths and the target look named · the hero still and the reference viewed in one call, every named element judged · a look-only `reviewer` call saw both: its P1s fixed, P2s listed · a frame strip viewed for each moving element |
 | Artifact (published with the Artifact tool, no repo): page, dashboard | Deliverable flow + frontend gate items 4, 5, 7 | `artifact-design`; chart or stat tile → `dataviz` | published, and the rendered page viewed at 375 px and desktop |
-| Report, analysis | Deliverable flow | chart → `dataviz` | every number traces to source + calculation; totals reconcile; unit, period, exclusions stated · over 40 lines or more than one source → a `reviewer` call re-derived the headline numbers and claims from the raw data |
-| Writing, doc, message | Deliverable flow | over one paragraph → `humanizer` | the intake note names reader and purpose (`file:line` or the message that says it); over one paragraph → `humanizer` ran on the version delivered |
+| Report, analysis | Deliverable flow | chart → `dataviz` | every number traces to source + calculation; totals reconcile; unit, period, exclusions stated · over 40 lines or two or more source files → a `reviewer` call re-derived the headline numbers and claims from the raw data |
+| Writing, doc, message | Deliverable flow | over 3 sentences → `humanizer` | the intake note names reader and purpose (`file:line` or the message that says it); over 3 sentences → `humanizer` ran on the version delivered |
 | Agent docs: CLAUDE.md, skill, agent `.md`, prompt | Deliverable flow | `writing-for-agents` | every pointer target `ls`-verified; `wc -l` no higher than before, or the growth and its reason stated · `git diff` removes only lines you meant to remove |
 | Research | Deliverable flow | `research`, or `researcher` agent | each decision-relevant claim cites a source you opened; unverified claims listed |
 | Question answered in chat, no file change | answer directly | a fact a source holds (the repo's code, a library or version, a price, Claude itself) → that source first: read the code; docs per `## Tools`; `claude-api`; Claude Code → `claude <cmd> --help` first, then `claude-code-guide` agent; else WebSearch. General knowledge → answer | each such claim comes from a source opened this session, or the answer marks it unchecked |
 | Video | rendered by code → Code flow as `~/.claude/rules/video.md` adapts it; else Deliverable flow | by code → its toolchain skill per `~/.claude/rules/video.md` (read it before the first line); design skills optional · code review → `review-animations` | output probed · no blank frame · one frame per transition viewed · reading time fits every scene |
 
-Every row whose output has over one paragraph of prose a person reads (report, page, doc, message) also ends with `humanizer` on the delivered version.
+Every row whose output a person reads (report, page, doc, message) and that holds over 3 sentences outside tables and code also ends with `humanizer` on the delivered version; text for an agent needs none.
 **Exit**: every final reply except a chat answer, a short bug-fix reply included, lists the row's Done-when items, each ✓ with its evidence (command, `file:line`, skill call) or ✗ with the reason; an item with any exception is ✗, the exception its reason. A skill's evidence is its `Skill` tool call after the `Flow:` line that names it, or the user's `/skill` command that started the task; a name in the `Flow:` line is not a call. A lead skill left out appears there as ✗.
 
 ## Principles
@@ -32,7 +32,8 @@ DRY/KISS/YAGNI/SSOT. Ask before destructive.
 1. **Intake**: reader, purpose, and the acceptance check written down before the first draft. Ambiguous → `AskUserQuestion`; headless → write the assumption where the task says.
 2. **Lead skill**: invoke the row's skill(s) now, before drafting.
 3. **Draft**, then **look**: render or read the final form the reader gets (published page, PNG frames, the doc itself).
-4. **Exit** per Route.
+4. **Check**: the calls the row's Done-when owes (`reviewer`, `humanizer`) are made now, on the version delivered.
+5. **Exit** per Route.
 
 ## Code flow (MANDATORY, IN ORDER; skipped a step → restart from it)
 **Big** = >3 files, or >200 changed lines, or touches auth/permission, money, migration, public API, concurrency.
