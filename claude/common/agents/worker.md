@@ -43,7 +43,7 @@ parent and the user keep decision authority.
 
 ## Output format
 
-Your reply is this block; the `Flow:` line and the Exit list are the parent's.
+Your reply is this block.
 
 ```markdown
 Implemented: what changed and why.
