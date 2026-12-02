@@ -264,6 +264,15 @@ ok = rc == 1 and 0 <= out.find("test_a.py failed") < out.find("test_b.py failed"
 total += 1; fails += not ok
 print(("ok   " if ok else "FAIL ") + "failures are listed in path order, whichever ends first", "" if ok else out[-300:])
 
+# each self-test runs under a temp folder of its own, removed with its leftovers
+LEAK = tempfile.mkdtemp()
+repo, home = fixture(files={"claude/common/hooks/test_leak.py": "import tempfile\ntempfile.mkdtemp(prefix='leakprobe')\n"})
+rc, out = run(repo, home, env_extra={"TMPDIR": LEAK, "TEMP": LEAK, "TMP": LEAK})
+ok = rc == 0 and not os.listdir(LEAK)
+total += 1; fails += not ok
+print(("ok   " if ok else "FAIL ") + "a self-test's temp files are removed after its run", "" if ok else "rc=%s left %s" % (rc, os.listdir(LEAK)[:3]))
+if ok: os.rmdir(LEAK)
+
 # pi: the tiers this machine runs (subagents.agentOverrides) and the ones pi/settings.example.json shows are the same
 def overrides(reviewer): return json.dumps({"packages": ["{HOME}/../repo/pi"], "subagents": {"agentOverrides": {
     "reviewer": {"model": reviewer}, "researcher": {"subagentOnlyExtensions": ["{HOME}/.pi/x.js"]}}}})
