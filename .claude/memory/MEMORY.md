@@ -1,0 +1,2 @@
+- [pstack is cursor/plugins/pstack](pstack-is-cursor-plugins.md) — not gstack, not the backnotprop mirror
+- [Search unknown names as written](search-unknown-names-as-written.md) — before mapping a name to a similar known one
