@@ -75,7 +75,7 @@ DRY/KISS/YAGNI/SSOT. Ask before destructive.
 Main = coordinator: integrates + verifies. Agents pin `model`+`effort`; changing one → read `~/.claude/agent-tuning.md` first.
 - **Delegate**: online research, refactor >2 files, summarize >1 file, audit, unknown-repo recon, big log triage. Inline: one chain of dependent steps, work that fits one context.
 - **Parallel**: max 3; serial if dependent or same file; risky parallel writes → `isolation: worktree`.
-- **Wait**: next step needs the result → run the agent in the foreground. `ScheduleWakeup` belongs to `/loop` only.
+- **Wait**: next step needs the result → run the agent in the foreground. In a REPL, `tools.Agent` returns at launch (`async_launched`): end the script and `Poll`; the report arrives as an agent message. `ScheduleWakeup` belongs to `/loop` only.
 - **Prompt**: self-contained, <500 tok: goal + named files/symbols + constraint + acceptance check + return format. A diff goes in as a range the agent runs (`git diff <base> <sha>`; uncommitted work → the SHA `python3 -I ~/.claude/bin/snapshot.py` (Windows: `python`) prints, so later edits leave the range fixed), never pasted: output hooks shorten pasted text. A claim resting on a web page → save the page to the scratchpad and name its path: `reviewer` and `oracle` have no web tool.
 - **Pick** by description: `explorer` over `Explore`; `Plan` = steps, `oracle` = decisions (~once per run, own Fable limit).
 - **Report = claim**: check the diff, re-run cited evidence, confirm the acceptance check passed.
