@@ -25,6 +25,8 @@ def image_prompt(t): return {"type": "user", "message": {"role": "user", "conten
 def tool_result(t): return {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": t}]}}
 FLOW = text("Flow: Code flow (feature track: `lean-build` + `tdd`; spec is the contract, `/implement`)")
 DONE = text("- ✓ gate green: bin/check")  # a final reply with an Exit list
+def agent(n): return {"type": "tool_use", "name": "Agent", "input": {"subagent_type": n, "prompt": "x"}}
+RFLOW = text("Flow: Report (doanh thu quý 3 theo vùng)")
 
 def run(records, active=False, path=None, last=None, cwd=None):
     if path is None:
@@ -84,6 +86,35 @@ CASES = [  # (name, records, active, expect_block)
     ("prose that mentions ✓ is not an Exit item", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("- Fix 2: the hook blocks a ✓ item that says but\n- ✓ gate green: bin/check"))], False, False),
     ("a bold ✓ item still counts", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("- **✓ red first**, but not the SQL"))], False, True),
     ("a keyword inside backticks is code", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("- ✓ red: the test for `except OSError` failed first"))], False, False),
+    ("a Report turn that lists the reviewer call as ✗ is sent back to make it", [asst(RFLOW), asst(text("- ✓ totals reconcile\n- ✗ `reviewer` re-derived the numbers: not called, one source"))], False, True),
+    ("a Report turn with the reviewer call made", [asst(RFLOW, agent("reviewer")), asst(text("- ✓ `reviewer` re-derived the totals"))], False, False),
+    ("a ✗ reviewer item after the call was made", [asst(RFLOW, agent("reviewer")), asst(text("- ✗ `reviewer` found a P1 that needs the owner"))], False, False),
+    ("the reviewer call made in REPL code", [asst(RFLOW, repl("await tools.Agent({subagent_type: 'reviewer', prompt: 'x'})")), asst(text("- ✗ reviewer: one total still differs"))], False, False),
+    ("a Code-flow turn may list a skipped review as ✗", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("- ✗ step 8 `reviewer`: Small, skipped"))], False, False),
+    ("a reviewer call of an earlier turn does not count", [asst(RFLOW, agent("reviewer")), asst(DONE), prompt("update it"), asst(RFLOW), asst(text("- ✗ reviewer not called"))], False, True),
+    ("a Code-flow turn that only mentions a Report feature is not a Report turn", [asst(text("Flow: Code flow (fix the Report export: `lean-build` + `tdd`)"), skill("lean-build"), skill("tdd")), asst(text("- ✗ step 8 reviewer: Small, skipped"))], False, False),
+    ("the Report row beside another row is a Report turn", [asst(text("Flow: Code flow (`lean-build` + `tdd`) · Report, analysis"), skill("lean-build"), skill("tdd")), asst(text("- ✗ reviewer re-derived the numbers: not called"))], False, True),
+    ("the reviewer call with a quoted key in REPL code", [asst(RFLOW, repl('await tools.Agent({"subagent_type": "reviewer", prompt: "x"})')), asst(text("- ✗ reviewer: one total still differs"))], False, False),
+    ("the Exit as a table: the ✗ sits in the second cell", [asst(RFLOW), asst(text("| Done-when | Kết quả |\n|---|---|\n| totals reconcile | ✓ |\n| `reviewer` tính lại số liệu chính | ✗ Không chạy. Báo cáo dùng 2 file nguồn, lẽ ra phải chạy |"))], False, True),
+    ("a table Exit after the reviewer call", [asst(RFLOW, agent("reviewer")), asst(text("| Done-when | Kết quả |\n|---|---|\n| `reviewer` | ✗ one total still differs |"))], False, False),
+    ("the retry after another block still owes the reviewer call", [asst(RFLOW), asst(text("done")), dict(prompt("Stop hook feedback:\nThis turn has a Flow line, but the final reply has no Exit"), isMeta=True), asst(text("- ✗ `reviewer` re-derived the numbers: not called"))], True, True),
+    ("the retry after the reviewer block passes: one such block a turn", [asst(RFLOW), asst(text("- ✗ reviewer: not called")), dict(prompt("Stop hook feedback:\nThe Exit lists the Report row's `reviewer` call as ✗ and the call can still be made."), isMeta=True), asst(text("- ✗ reviewer: 12 lines, one source file"))], True, False),
+    ("a retry owes nothing else: a missing skill does not block twice", [asst(text("Flow: Report, analysis (`tdd`)")), dict(prompt("Stop hook feedback:\nno Exit"), isMeta=True), asst(text("- ✓ totals reconcile"))], True, False),
+    ("the reviewer block's feedback in a list-content record also ends it", [asst(RFLOW), asst(text("- ✗ reviewer: not called")), {"type": "user", "isMeta": True, "message": {"role": "user", "content": [{"type": "text", "text": "Stop hook feedback: the call can still be made."}]}}, asst(text("- ✗ reviewer: not called"))], True, False),
+    ("a stop after a task notification, same turn: the reviewer block was already given", [prompt("go"), asst(RFLOW), asst(text("- ✗ reviewer: not called")), dict(prompt("Stop hook feedback:\nThe Exit lists the Report row's `reviewer` call as ✗ and the call can still be made."), isMeta=True), asst(text("- ✗ reviewer: 12 lines")), dict(prompt("<task-notification>done</task-notification>"), origin={"kind": "task-notification"}), asst(text("- ✗ reviewer: 12 lines"))], False, False),
+    ("a tool result that quotes the block's words does not count as the block", [asst(RFLOW), asst(text("done")), dict(prompt("Stop hook feedback:\nThis turn has a Flow line, but the final reply has no Exit"), isMeta=True), tool_result("grep: the call can still be made"), asst(text("- ✗ reviewer: not called"))], True, True),
+    ("nor does a record that is not a user message", [asst(RFLOW), asst(text("done")), dict(prompt("Stop hook feedback:\nThis turn has a Flow line, but the final reply has no Exit"), isMeta=True), {"type": "api-request-blob", "content": "the call can still be made"}, asst(text("- ✗ reviewer: not called"))], True, True),
+    ("a ✓ reviewer item that mentions ✗ later in the line is not a ✗ item", [asst(agent("reviewer")), prompt("and the Q3 section?"), asst(RFLOW), asst(text("- ✓ `reviewer` (earlier run) left 0 ✗ items"))], False, False),
+    ("a ✓ reviewer item with no reviewer call in the session is blocked: 'not needed' on a wrong count", [asst(RFLOW), asst(text("- ✓ `reviewer` không cần chạy: báo cáo 34 dòng, chỉ dùng 2 file nguồn."))], False, True),
+    ("the same as a table row", [asst(RFLOW), asst(text("| Done-when | |\n|---|---|\n| `reviewer` re-derived the numbers | ✓ not needed, 2 sources |"))], False, True),
+    ("a ✓ reviewer item after a reviewer call this turn passes", [asst(RFLOW, agent("reviewer")), asst(text("- ✓ `reviewer` re-derived the headline numbers: OK"))], False, False),
+    ("a ✓ reviewer item outside a Report turn is not this check's", [asst(text("Flow: Code flow (small fix)")), asst(text("- ✓ reviewer not needed: Small diff"))], False, False),
+    ("prose that names ✓ and reviewer is not an Exit item", [asst(RFLOW, agent("explorer")), asst(text("The reviewer will mark each total ✓ once it has run.\n- ✓ totals reconcile"))], False, False),
+    ("a legend line naming both marks is not a ✗ item", [asst(RFLOW), asst(text("Marks: ✓ done, ✗ not done; reviewer notes follow.\n- ✓ totals reconcile"))], False, False),
+    ("a plugin's reviewer agent is the reviewer", [asst(RFLOW, {"type": "tool_use", "name": "Agent", "input": {"subagent_type": "armarium:reviewer", "prompt": "x"}}), asst(text("- ✗ reviewer: one total still differs"))], False, False),
+    ("a ✓ item after a reviewer started through a variable: any agent tool input that names the reviewer counts", [asst(RFLOW, repl("const t = 'reviewer'; await tools.Agent({subagent_type: t, prompt: 'x'})")), asst(text("- ✓ reviewer re-derived the numbers"))], False, False),
+    ("a ✓ item after a Read of the reviewer's file is still blocked: a file tool is not an agent tool", [asst(RFLOW, {"type": "tool_use", "name": "Read", "input": {"file_path": "agents/reviewer.md"}}), asst(text("- ✓ reviewer not needed: 2 source files"))], False, True),
+    ("another agent's call is not the reviewer's", [asst(RFLOW, agent("explorer")), asst(text("- ✗ reviewer not called: under 40 lines"))], False, True),
 ]
 fails = 0
 for name, recs, active, want in CASES:
@@ -92,7 +123,10 @@ for name, recs, active, want in CASES:
     if name == "none called" and blocked(r) and "`lean-build`" not in r[1].get("reason", ""): fails += 1; print("reason should name lean-build:", r)
     if name == "none called" and blocked(r) and "Done-when" not in r[1].get("reason", ""): fails += 1; print("one block should carry both reasons:", r)
     if name == "final reply has no Exit list" and blocked(r) and "Done-when" not in r[1].get("reason", ""): fails += 1; print("reason should ask for the Done-when list:", r)
+    if name.startswith("a Report turn that lists") and blocked(r) and "`reviewer`" not in r[1].get("reason", ""): fails += 1; print("reason should name the reviewer call:", r)
     if name == "one missing" and blocked(r) and ("`tdd`" not in r[1]["reason"] or "`lean-build`" in r[1]["reason"]): fails += 1; print("reason should name only tdd:", r)
+r = run([asst(RFLOW), {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": None}]}}, asst(text("- ✓ totals reconcile"))])
+if r[0] != 0: fails += 1; print("FAIL a text block holding null is skipped, not a crash", r)
 # the final reply is already in the transcript too: it must not count twice
 r = run([slash("lean-build"), slash("tdd"), asst(text(FLOW["text"] + "\n" + DONE["text"]))], last=FLOW["text"] + "\n" + DONE["text"])
 if blocked(r): fails += 1; print("FAIL: a reply already in the transcript counted twice", r)

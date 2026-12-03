@@ -3,16 +3,21 @@
 # a `Skill` call or a reply listing it as ✗ (CLAUDE.md Exit). A `/skill` command the user typed to start
 # that task counts as the call. Only names that exist under ~/.claude/skills are checked, minus user-only skills
 # (disable-model-invocation: true), which the model cannot call. A `Flow: answer directly` line needs no Exit.
-# Only Flow lines after the last user message are checked. Blocks once; stop_hook_active lets the retry through.
+# Only Flow lines after the last user message are checked. Blocks once; stop_hook_active lets the retry through,
+# but for the Report row's reviewer call, which may block one retry (never after its own feedback).
 # A turn with a Flow line must also end on a reply holding a ✓ or ✗ line: the Exit's Done-when list. A ✓ item (its line
 # and indented sub-bullets) that names an exception blocks: CLAUDE.md Exit makes it ✗. A turn whose cwd repo changed
 # files the frontend gate's `paths:` cover (commits since the prompt, or dirty files touched since) needs `UI` on its Flow line.
+# A Report turn whose Exit lists the `reviewer` call as ✗ with no such Agent call in the turn is sent back once to make it.
 # Self-test: python3 -I ~/.claude/hooks/test_flow_skill_check.py
 import json, os, re, subprocess, sys
 from path_only import which
 
 SKILLS = os.path.expanduser("~/.claude/skills")
 CALL_IN_CODE = re.compile(r"""skill\s*:\s*['"]([\w:.-]+)['"]""")
+AGENT_IN_CODE = re.compile(r"""subagent_type['"]?\s*:\s*['"`]([\w:.-]+)""")
+REVIEWER_FED = "call can still be made"  # words of the reviewer block's message below
+REPORT_ROW = re.compile(r"(?:Flow:|[·;,+|])\s*`?Report\b")  # the row's name at the start of the line or of a row, not a word inside another row's note
 SLASH = re.compile(r"\s*(?:<command-message>[^<]*</command-message>\s*)?<command-name>/([\w:.-]+)</command-name>")  # only at the start: notifications quote tags
 NAME = re.compile(r"`([\w.-]+)`")
 EXCEPTION = re.compile(r"(?<!\w)(?:except|but|unless|apart from|(?<!loại )trừ|nhưng)(?!\w)", re.I)  # not "only": the Git row's Done-when says it
@@ -69,8 +74,7 @@ def ui_changes(cwd, since):
 
 try:
     data = json.loads(sys.stdin.buffer.read().decode("utf-8"))  # Claude Code sends UTF-8; Windows would decode stdin as cp1252
-    if data.get("stop_hook_active"):
-        sys.exit(0)
+    active = bool(data.get("stop_hook_active"))
     events = []  # (kind, value) in transcript order: text, call, slash, prompt
     with open(data.get("transcript_path") or "", encoding="utf-8") as f:
         for line in f:
@@ -84,15 +88,23 @@ try:
             if r.get("type") == "assistant" and isinstance(content, list):
                 for b in content:
                     if b.get("type") == "text":
-                        events.append(("text", b.get("text", "")))
+                        events.append(("text", b.get("text") or ""))
                     elif b.get("type") == "tool_use":
                         inp = b.get("input") or {}
                         if b.get("name") == "Skill":
                             events.append(("call", str(inp.get("skill", "")).split(":")[-1]))
+                        elif b.get("name") in ("Agent", "Task"):
+                            events.append(("agent", str(inp.get("subagent_type", "")).split(":")[-1]))
                         else:
                             events.extend(("call", n.split(":")[-1]) for n in CALL_IN_CODE.findall(str(inp.get("code", ""))))
+                            events.extend(("agent", n.split(":")[-1]) for n in AGENT_IN_CODE.findall(str(inp.get("code", ""))))
+                        if b.get("name") in ("Agent", "Task", "REPL", "Workflow", "SendMessage") and re.search(r"\breviewer\b", json.dumps(inp)):
+                            events.append(("names", "reviewer"))  # a reviewer started in a way the two lines above cannot read: a variable, a workflow
             elif r.get("type") == "user" and (isinstance(content, str) or (isinstance(content, list) and not any(
                     isinstance(b, dict) and b.get("type") == "tool_result" for b in content))):  # a prompt: text, or text + image; tool results are lists
+                if REVIEWER_FED in (content if isinstance(content, str) else " ".join(str(b.get("text", "")) for b in content if isinstance(b, dict))):
+                    events.append(("fed", ""))  # this hook's reviewer block, already given (a prompt quoting it lands before its own turn)
+                    # shortcut: a task notification quoting the words also ends the block for its turn; narrower would risk a Stop loop if the feedback record changes shape
                 if not r.get("isMeta") and (r.get("origin") or {}).get("kind", "human") == "human":  # not hook feedback, not a task notification
                     events.append(("prompt", r.get("timestamp")))  # the turn's start, for the UI-file check
                 m = SLASH.match(content) if isinstance(content, str) else None
@@ -131,7 +143,7 @@ def satisfied(n, at):
     return False
 
 missing = [n for n, at in last_flow.items() if not satisfied(n, at)]
-reasons = []
+reasons, owed = [], ""
 if missing:
     names = ", ".join("`%s`" % n for n in missing)
     reasons.append("The Flow line names %s, but no Skill call for it follows that line. Call it now, "
@@ -148,9 +160,20 @@ if any(i > turn for i in flows):
         reasons.append("A ✓ item names an exception (%s); per CLAUDE.md Exit an item with any exception is ✗, "
             "the exception its reason." % "; ".join('"%s"' % b[:80] for b in bad))
     turn_flows = [ln for i in flows if i > turn for ln in events[i][1].splitlines() if ln.lstrip().startswith("Flow:")]
+    if any(REPORT_ROW.search(ln) for ln in turn_flows) and ("agent", "reviewer") not in events[turn + 1:] and ("fed", "") not in events[turn + 1:]:  # once a turn
+        # the mark of each line that names the reviewer: an Exit item (a bullet or a table row), or any line whose first mark is ✗
+        marks = {m.group(1) for ln in final.splitlines() if re.search(r"\breviewer\b", ln) and not ln.lstrip().startswith("Flow:")
+                 for m in [ITEM.match(ln) or re.match(r"\s*\|[^✓✗]*([✓✗])", ln) or re.match(r"[^✓✗]*(✗)", ln)] if m}
+        # ✗: owed and not made. ✓ with no reviewer call in the whole session: "not needed" on a miscount (kit round c4: "34 lines, only 2 source files")
+        # shortcut: a reply that leaves the reviewer item out passes; upgrade when a kit round shows that miss
+        if "✗" in marks or ("✓" in marks and ("agent", "reviewer") not in events and ("names", "reviewer") not in events):
+            owed = ("The Report row's `reviewer` call has not been made (the Exit marks it ✗, or ✓ with no call in this session) and the call can still be made. "
+                "Over 40 lines, or two or more source files (two files count; each data file counts) → call `reviewer` now on the version delivered, "
+                "then reply. Neither holds → the item says which count shows it.")
+            reasons.append(owed)
     ui_flow = any(re.search(r"\bUI\b", ln) or re.match(r"\s*Flow:\s*`?Git\b", ln) for ln in turn_flows)  # a Git op commits UI files without building them
     since = events[turn][1] if turn >= 0 else None
-    if not ui_flow and since and data.get("cwd"):
+    if not ui_flow and since and data.get("cwd") and not active:
         try:
             from datetime import datetime
             ui = ui_changes(data["cwd"], datetime.fromisoformat(since.replace("Z", "+00:00")).timestamp() - 1)
@@ -159,6 +182,8 @@ if any(i > turn for i in flows):
         if ui:
             reasons.append("This turn changed UI files (%s) but its Flow line has no UI row: add the UI row and its Done-when "
                 "(frontend gate step 4: every width and state, shot and viewed)." % ", ".join(ui[:5]))
+if active:  # a retry: only the reviewer call may block again
+    reasons = [owed] if owed else []
 if reasons:
     print(json.dumps({"decision": "block", "reason": " ".join(reasons)}))
 sys.exit(0)
