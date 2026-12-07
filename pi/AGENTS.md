@@ -20,7 +20,7 @@ A skill is loaded with `read` on its SKILL.md (path in the skills list); that re
 | Video | rendered by code → Code flow as `~/.pi/agent/rules/video.md` adapts it; else Deliverable flow | by code → its toolchain skill per `~/.pi/agent/rules/video.md` (read it before the first line); design skills optional · code review → `review-animations` | output probed · no blank frame · one frame per transition viewed · reading time fits every scene |
 | Pi settings, extensions, packages | Code flow, Small | pi docs: `settings.md`, `extensions.md`, `packages.md` | settings file parses (`jq empty`) · `/reload` or a fresh `pi --print` shows the change took |
 
-Prose stored or sent to another reader (file, issue, PR, commit, a message to send) ends with `humanizer`; a chat reply or agent text needs none. `read` a skill's SKILL.md once a session, and again after a compaction.
+Prose stored or sent to another reader (file, issue, PR, a message to send) ends with `humanizer`; a chat reply, commit message or agent text needs none. `read` a skill's SKILL.md once a session, and again after a compaction.
 **Exit**: every final reply except a chat answer, a short bug-fix reply included, lists the row's Done-when items, each ✓ with its evidence (command, `file:line`, skill read) or ✗ with the reason; an item with any exception is ✗, the exception its reason. A skill's evidence is its SKILL.md `read` after the `Flow:` line that names it, or the user's `/skill:name` command that started the task; a name in the `Flow:` line is not a read. A lead skill left out appears there as ✗. No hook enforces this: you are the check.
 
 ## Principles
