@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Facts from one Claude Code session transcript, for judging how the config steered it.
 
-Usage: python3 -I session_audit.py <session-id | path/to/<id>.jsonl> [--cwd-slug SLUG] [--json] [--turns] [--exits]
+Usage: python3 -I session_audit.py <session-id | path/to/<id>.jsonl> [--cwd-slug SLUG] [--json] [--turns] [--exits] [--skills]
 
 Reads <id>.jsonl plus <id>/subagents/*.jsonl (+ .meta.json). Prints:
   per agent: type, model, requests, tokens, cost in USD and its mix, first-request and peak
@@ -15,6 +15,10 @@ Reads <id>.jsonl plus <id>/subagents/*.jsonl (+ .meta.json). Prints:
   --turns: per prompt, its cost, context range, Poll-only requests, whether a Flow line came before the first tool call,
     and the skills called before the first write outside the scratchpad
   --exits: per prompt, the Done-when list its last reply ended on
+  --skills: per skill of the main thread, its calls, full bodies (a user text that starts 'Base directory for this skill:'),
+    their characters, the copies after the first and how many of those follow a compaction; subagent bodies are named apart;
+    and the characters each always-loaded source (skill listing, agent listing, MCP instructions, output style, hook text)
+    adds to the first request. The instruction files are under 'loaded'.
 Bands and turns price the top-level usage only: an advisor call's cost is in the agent total, not in them.
 Notes it handles: usage deduped by requestId; '<synthetic>' entries skipped; Code Mode nested
 calls (ids starting 'repl_') counted once; `claude -r` appends to the same .jsonl (a resume
@@ -46,6 +50,15 @@ NOT_A_PROMPT = ('<task-notification>', '<local-command-stdout>', '<command-name>
 SEV = re.compile(r'^[#*\-\s|\d.]*(?:Finding\s*\d*[:.]?\s*)?\**\[?(P[0-3]|HIGH|MEDIUM|LOW)(?=[\s:.,)\]*]|$)', re.M)  # a finding's label, at the start of its line
 EXIT = re.compile(r'^(?:#+ *Exit\b(?!ing)|[-*] *[✓✗]).*', re.M | re.S)  # the Done-when list: from its heading or first item to the end of the reply
 BANDS = ('<200k', '200-400k', '400-600k', '>600k')
+ALWAYS = {  # attachment type -> (source, the text it puts into the first request)
+    'skill_listing': ('skill_listing', lambda a: a.get('content')),
+    'agent_listing_delta': ('agent_listing', lambda a: a.get('addedLines')),
+    'mcp_instructions_delta': ('mcp_instructions', lambda a: a.get('addedBlocks')),
+    'output_style_instructions': ('output_style', lambda a: (a.get('style') or {}).get('prompt')),
+    'hook_additional_context': ('hook_text', lambda a: a.get('content')),
+    'hook_success': ('hook_text', lambda a: a.get('content')),  # a hook's plain stdout; a JSON additionalContext arrives as hook_additional_context
+}
+BODY = 'Base directory for this skill:'  # how Claude Code opens a skill's text each time it loads it in full
 
 
 def find(arg, slug):
@@ -65,6 +78,22 @@ def lines(path):
                 yield json.loads(l)
             except ValueError:
                 continue
+
+
+def bodies(d):
+    """(skill, characters) of each skill body a transcript line holds. The skill is the last folder of the base directory
+    that is not a version: a plugin skill sits in <name>/<version>."""
+    c = (d.get('message') or {}).get('content') if d.get('type') == 'user' else None
+    out = []
+    for x in c if isinstance(c, list) else []:
+        if isinstance(x, dict) and x.get('type') == 'text' and x.get('text', '').startswith(BODY):
+            parts = [p for p in re.split(r'[/\\]', x['text'].split('\n', 1)[0][len(BODY):].strip()) if p and not re.fullmatch(r'\d+(\.\d+)*', p)]
+            out.append((parts[-1] if parts else '?', len(x['text'])))
+    return out
+
+
+def chars(v):
+    return len(v) if isinstance(v, str) else sum(chars(x) for x in v) if isinstance(v, list) else 0
 
 
 def short(model):
@@ -173,9 +202,26 @@ def main_thread(path):
            'hook_messages': Counter()}
     seen_tool, resumes, loaded = set(), set(), {}
     out['turns'], turn, reqs, blocks = [], None, {}, {}
+    always, asked = out.setdefault('always', Counter()), False  # characters per source, until the first reply
+    sk, window, last = out.setdefault('skill_bodies', {}), 0, {}  # last: skill -> the compaction window of its latest body
+
+    def entry(name):
+        return sk.setdefault(name, {'calls': 0, 'bodies': 0, 'chars': 0, 'copies': 0, 'after_compact': 0})
     for d in lines(path):
         t = d.get('type')
         att = d.get('attachment') or {}
+        window += t == 'system' and d.get('subtype') == 'compact_boundary'
+        asked = asked or t == 'assistant'
+        if att.get('type') in ALWAYS and not asked:
+            source, text = ALWAYS[att['type']]
+            always[source] += chars(text(att))
+        for name, n in bodies(d):
+            s = entry(name)
+            s['copies'] += s['bodies'] > 0
+            s['after_compact'] += s['bodies'] > 0 and last[name] != window  # the one reload a compaction makes necessary
+            s['bodies'] += 1
+            s['chars'] += n
+            last[name] = window
         if att.get('hookName') == 'SessionStart:resume':
             resumes.add(att.get('toolUseID'))
         for f in att.get('files') or [] if att.get('type') == 'instructions' else []:
@@ -221,6 +267,7 @@ def main_thread(path):
                         turn['writes'] += 1
                 if x['name'] == 'Skill':
                     out['skills'].append(inp.get('skill'))
+                    entry(str(inp.get('skill') or '?').split(':')[-1])['calls'] += 1  # 'plugin:skill' is the skill's folder name
                 if x['name'] == 'Agent':
                     out['agents'].append((inp.get('subagent_type'), inp.get('model') or 'default', inp.get('description')))
         if t == 'user' and isinstance(d['message'].get('content'), list):
@@ -259,10 +306,13 @@ def main():
     path = find(args[0], slug)
     base = path[:-6]
     rows = [('main', '-', usage(path))]
+    sub_bodies = Counter()
     for sub in sorted(glob.glob(base + '/subagents/*.jsonl'), key=os.path.getmtime):
+        sub_bodies.update(name for d in lines(sub) for name, _ in bodies(d))
         meta = json.load(open(sub[:-6] + '.meta.json')) if os.path.exists(sub[:-6] + '.meta.json') else {}
         rows.append((meta.get('agentType', '?'), meta.get('description', '')[:40], usage(sub)))
     mt = main_thread(path)
+    mt['subagent_bodies'] = dict(sub_bodies)
     if '--json' in args:
         print(json.dumps({'agents': rows, 'main': mt}, default=list, ensure_ascii=False, indent=1))
         return
@@ -301,6 +351,12 @@ def main():
         for t in mt['turns']:
             print(f'{t["n"]:4} {t["at"]:5} {t["usd"]:6.2f} {t["cache_write_usd"]:6.2f} {t["req"]:3} {t["ctx"][0] // 1000:4}-{t["ctx"][1] // 1000:<4} {t["poll_only"]:4} '
                   f'{"yes" if t["flow_first"] else "no":>7} {t["writes"]:6}  {",".join(map(str, t["skills_before_write"])) or "-"} | {t["prompt"]}')
+    if '--skills' in args:
+        print(f'\nskill bodies, main thread\n{"skill":24} {"calls":>5} {"bodies":>6} {"chars":>8} {"copies":>6} {"after_compact":>13}')
+        for name, s in sorted(mt['skill_bodies'].items(), key=lambda kv: -kv[1]['chars']):
+            print(f'{name:24} {s["calls"]:5} {s["bodies"]:6} {s["chars"]:8} {s["copies"]:6} {s["after_compact"]:13}')
+        print('always loaded at the first request, characters:', ', '.join(f'{k} {v}' for k, v in mt['always'].most_common() if v) or 'none')
+        print('subagent bodies, left out of the table:', ', '.join(f'{k} {v}' for k, v in mt['subagent_bodies'].items()) or 'none')
     if '--exits' in args:
         for t in mt['turns']:
             if t['exit']:

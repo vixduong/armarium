@@ -194,4 +194,77 @@ check('--exits prints the Exit lists', '✓ gate green' in p.stdout, p.stdout[-3
 p = subprocess.run([sys.executable, '-I', SCRIPT, two], capture_output=True, text=True, encoding='utf-8')
 check('default text: distinct hook blocks, bands, no Exit lists', 'hook blocks: 1' in p.stdout and '400-600k' in p.stdout and '✓ gate green' not in p.stdout, p.stdout[-400:])
 check('default text: no cold cache write lines', 'cold cache write' not in p.stdout, p.stdout[-400:])
+# Skill bodies (--skills). A body is a main-thread user text that starts 'Base directory for this skill:'. Three calls of one
+# skill with two argument strings leave two bodies and a note; after a compaction one more body; a skill the user typed has a
+# body and no call; a call nested in a REPL script counts; a tool result that quotes the opening is no body; a subagent's body
+# is left out of the table and named.
+def body(skill_dir, n, tid=None):
+    row = {'type': 'user', 'isMeta': True, 'message': {'content': [{'type': 'text', 'text': 'Base directory for this skill: ' + skill_dir + '\n\n' + 'x' * n}]}}
+    if tid:
+        row['sourceToolUseID'] = tid
+    return row
+
+
+H = '/u/.claude/plugins/cache/humanizer/humanizer/4.0.0'
+OPEN = len('Base directory for this skill: ' + H + '\n\n')
+nested = at(asst('k6', '<synthetic>', 'Skill', 'repl_9'), '09:32:00')
+nested['message']['content'][0]['input'] = {'skill': 'tdd'}
+sk = os.path.join(d, 'sk.jsonl')
+os.makedirs(os.path.join(d, 'sk', 'subagents'))
+rows = [
+    prompt('write three texts', '09:00:00'),
+    calls('k1', 'Skill', {'skill': 'humanizer:humanizer', 'args': 'email'}, '09:00:05'), body(H, 1000, 'xk1'),
+    calls('k2', 'Skill', {'skill': 'humanizer:humanizer', 'args': 'short'}, '09:00:10'), body(H, 1000, 'xk2'),
+    calls('k3', 'Skill', {'skill': 'humanizer:humanizer', 'args': 'short'}, '09:00:15'), result('xk3', 'Skill humanizer: already loaded above; instructions unchanged'),
+    calls('k4', 'Read', {'file_path': '/repo/t.jsonl'}, '09:00:20'), result('xk4', 'Base directory for this skill: ' + H + ' (quoted)'),
+    {'type': 'system', 'subtype': 'compact_boundary', 'timestamp': '2026-11-23T09:30:00Z'},
+    calls('k5', 'Skill', {'skill': 'humanizer:humanizer'}, '09:31:00'), body(H, 500, 'xk5'),
+    body('/u/.claude/skills/grilling', 200),
+    nested, body('/u/.claude/skills/tdd', 300, 'repl_9'),
+]
+open(sk, 'w').write('\n'.join(json.dumps(r) for r in rows) + '\n')
+sub3 = os.path.join(d, 'sk', 'subagents', 'agent-1.jsonl')
+open(sub3, 'w').write(json.dumps(body(H, 700)) + '\n')
+json.dump({'agentType': 'general-purpose', 'description': 'rewrite it'}, open(sub3[:-6] + '.meta.json', 'w'))
+
+p = subprocess.run([sys.executable, '-I', SCRIPT, sk, '--json'], capture_output=True, text=True, encoding='utf-8')
+check('skills transcript: json run exits 0', p.returncode == 0, p.stderr)
+mt = json.loads(p.stdout)['main'] if p.returncode == 0 else {}
+sb = mt.get('skill_bodies') or {}
+check('skill bodies: calls, bodies and characters of a skill loaded three times',
+      {k: sb.get('humanizer', {}).get(k) for k in ('calls', 'bodies', 'chars')} == {'calls': 4, 'bodies': 3, 'chars': 3 * OPEN + 2500}, sb.get('humanizer'))
+check('skill bodies: copies after the first, and how many of them follow a compaction',
+      (sb.get('humanizer', {}).get('copies'), sb.get('humanizer', {}).get('after_compact')) == (2, 1), sb.get('humanizer'))
+check('skill bodies: a typed skill has a body and no call', (sb.get('grilling', {}).get('calls'), sb.get('grilling', {}).get('bodies'), sb.get('grilling', {}).get('copies')) == (0, 1, 0), sb.get('grilling'))
+check('skill bodies: a call nested in a REPL script counts', (sb.get('tdd', {}).get('calls'), sb.get('tdd', {}).get('bodies')) == (1, 1), sb.get('tdd'))
+check('skill bodies: a tool result that quotes the opening adds no skill', sorted(sb) == ['grilling', 'humanizer', 'tdd'], sorted(sb))
+check('skill bodies: a subagent body is named apart', mt.get('subagent_bodies') == {'humanizer': 1}, mt.get('subagent_bodies'))
+p = subprocess.run([sys.executable, '-I', SCRIPT, sk, '--skills'], capture_output=True, text=True, encoding='utf-8')
+row = next((l.split() for l in p.stdout.splitlines() if l.split()[:1] == ['humanizer']), [])
+check('--skills prints one row per skill: calls, bodies, characters, copies, after a compaction', row == ['humanizer', '4', '3', str(3 * OPEN + 2500), '2', '1'], row or p.stdout[-300:] + p.stderr[-200:])
+check('--skills names the subagent bodies it leaves out', 'subagent' in p.stdout and 'humanizer 1' in p.stdout, p.stdout[-300:])
+p = subprocess.run([sys.executable, '-I', SCRIPT, sk], capture_output=True, text=True, encoding='utf-8')
+check('default text: no skill body table', 'skill bodies' not in p.stdout, p.stdout[-300:])
+# Always loaded at the first request: the characters of the skill listing, the agent listing, the MCP instructions, the output
+# style and the text SessionStart hooks add, from the attachments before the first reply. A hook's JSON stdout is not counted
+# beside the additionalContext it carries; a listing sent after the first reply is not in the first request.
+al = os.path.join(d, 'al.jsonl')
+rows = [
+    att({'type': 'skill_listing', 'content': 's' * 300, 'skillCount': 3, 'isInitial': True}),
+    att({'type': 'hook_success', 'hookEvent': 'SessionStart', 'content': 'p' * 50, 'stdout': 'p' * 50}),
+    att({'type': 'hook_success', 'hookEvent': 'SessionStart', 'content': '', 'stdout': '{"hookSpecificOutput":{"additionalContext":"' + 'c' * 20 + '"}}'}),
+    att({'type': 'hook_additional_context', 'hookEvent': 'SessionStart', 'content': ['c' * 20]}),
+    att({'type': 'agent_listing_delta', 'addedLines': ['a' * 10, 'b' * 5], 'isInitial': True}),
+    att({'type': 'mcp_instructions_delta', 'addedBlocks': ['m' * 7]}),
+    att({'type': 'output_style_instructions', 'style': {'name': 'Concise', 'prompt': 'o' * 9}}),
+    says('a1', 'hello', '08:00:00'),
+    att({'type': 'skill_listing', 'content': 'z' * 99, 'skillCount': 1}),
+]
+open(al, 'w').write('\n'.join(json.dumps(r) for r in rows) + '\n')
+p = subprocess.run([sys.executable, '-I', SCRIPT, al, '--json'], capture_output=True, text=True, encoding='utf-8')
+always = json.loads(p.stdout)['main'].get('always') if p.returncode == 0 else p.stderr
+check('always loaded: characters per source at the first request',
+      always == {'skill_listing': 300, 'hook_text': 70, 'agent_listing': 15, 'mcp_instructions': 7, 'output_style': 9}, always)
+p = subprocess.run([sys.executable, '-I', SCRIPT, al, '--skills'], capture_output=True, text=True, encoding='utf-8')
+check('--skills prints the always-loaded sources', 'always loaded' in p.stdout and 'skill_listing 300' in p.stdout and 'hook_text 70' in p.stdout, p.stdout[-300:] + p.stderr[-200:])
 sys.exit(1 if fails else 0)
