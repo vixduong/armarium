@@ -1,2 +1,9 @@
 - [pstack is cursor/plugins/pstack](pstack-is-cursor-plugins.md) — not gstack, not the backnotprop mirror
 - [Search unknown names as written](search-unknown-names-as-written.md) — before mapping a name to a similar known one
+- [context-mode purpose](context-mode-purpose.md) — hooks changes stay off until an A/B run measures context
+- [Evidence archive](evidence-archive.md) — past eval evidence in armarium-audits/archive/2026-11-29 and 2026-12-03 (kit logs, ref arms); restore before re-deriving
+- [Eval scenario authoring](eval-scenario-authoring.md) — hard scenarios: main designs, opus writes fixtures, bare must fail
+- [Executors on opus or lower](executors-opus-or-lower.md) — main session directs, delegated work runs on opus or below
+- [Rule first, hook as backstop](rule-first-hook-backstop.md) — a skipped step gets a rule wording before any hook
+- [Delegate purpose](delegate-purpose.md) — main directs, cheaper executors work; judge by main tokens and cost
+- [Kit login expiry](kit-login-expiry.md) — kit sessions have their own login; a 401 stops every round until the owner signs in

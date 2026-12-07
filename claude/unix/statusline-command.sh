@@ -60,8 +60,9 @@ effort_seg=""; [ -n "$effort" ] && effort_seg="${D}think${Z} ${M}${effort}${Z}"
 
 ctx_seg=""
 if [ -n "$ctx" ]; then
-  ctx_seg="${D}ctx${Z} $(pct_color "$ctx")$(printf '%.1f' "$ctx")%${Z}"
-  [ -n "$ctx_size" ] && ctx_seg="$ctx_seg ${D}of${Z} ${C}$(kfmt "$ctx_size")${Z}"
+  # % is of the auto-compact window (how close compaction is); tokens are of the model's full window
+  ctx_seg="${D}ctx${Z} $(pct_color "$ctx")$(awk -v p="$ctx" 'BEGIN { printf "%d", p + 0.5 }')%${Z}"
+  [ -n "$ctx_size" ] && [ -n "$in_tok" ] && ctx_seg="$ctx_seg$DOT${C}$(kfmt "$in_tok")/$(kfmt "$ctx_size")${Z}"
 fi
 
 # A fresh session reports 0 for tokens and cost: hide them until there is something to show
