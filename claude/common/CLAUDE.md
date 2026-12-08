@@ -44,20 +44,11 @@ DRY/KISS/YAGNI/SSOT. Ask before destructive.
    User-only skills (suggest in one line): goal unclear → `/grill-me`; larger than one session → `/wayfinder`; settled → `/to-spec` → `/to-tickets` → `/implement`.
 2. **Clarify**: ambiguous → `AskUserQuestion`. Headless → write the assumption where the task says, then continue.
 3. **Explore + Ripple**: any add/change/remove → the list of every site the change must reach: text search for the symbol and its string refs (config, templates, dynamic dispatch). Refactor or signature change in an indexed repo → also the code graph's `trace_path` inbound (`## Tools`). "Only used here" is a claim to verify.
-4. **Plan**: a plan file: approach + files from step 3 + trade-offs + the check per step; it is the reviewer's contract. `EnterPlanMode` only when the user must decide: the plan narrows or departs from the request, a one-way door, or a risk area. A review-fix round extends the plan file.
-   - Each acceptance check runs on its own (command + expected output); the implementer's own tests are never the only check for a behavior.
-   - One gate command for lint + typecheck + test + build exists (`pnpm run check` or the stack's equivalent); the plan adds it if missing.
-   - One-way door (architecture, library, data model, public contract) not settled by an approved spec/ADR/plan → `oracle` on the plan. A spec you are writing settles nothing yet.
-   - Otherwise a risk area (auth/permission, money, migration, concurrency) → `reviewer` reviews the plan. Code starts after findings are in the plan.
+4. **Plan**: a plan file, written per `~/.claude/playbooks/code-plan.md` (read it first); it is the reviewer's contract.
 5. **Delegate**: per `## Subagents`. A subagent runs steps 3, 6, 7 only. Plan spans ≥2 independent layers and >10 files → one `worker` per layer, plan as contract.
 6. **TDD**: each behavior's failing test is seen red before its code, fix rounds included; the `tdd` skill is required only when step 1's track names it. Happy + fail + the edge cases that apply (empty/null/boundary/concurrency/tz/unicode/overflow/permission/network/partial). Pure presentation is checked by eye per `rules/frontend.md`. The test lives in the repo's test tree and goes into the same commit as the code; a script in `/tmp` or the scratchpad is not a test.
 7. **Verify**: the gate command passes; re-run the step 3 search: every site updated; UI change → screenshots per `rules/frontend.md`; rendered video → frames per `rules/video.md`. Fail → fix root cause.
-8. **Review**: after 7 is green; each range reviewed once (a review `/implement` already ran counts; `/implement`'s closing `code-review` covers only commits no earlier review covered).
-   - Diff not Small → `reviewer` ← changed files + acceptance criteria (a plan or acceptance file another agent wrote counts as criteria). A spec or ticket a person wrote → `code-review` instead. Last open ticket of a spec → `code-review` on the whole spec range.
-   - Untrusted input or auth/secrets → also a security review, whatever the size: the cwd is the diff's repo and `git rev-parse origin/HEAD` succeeds → `security-review`; otherwise, or when it fails → a separate `reviewer` call with a security-only prompt on the same diff, never folded into the general review.
-   - Animation in the diff → also `review-animations`: UI per frontend gate step 6, rendered video per video gate step 5.
-   - Model: `reviewer` runs on opus at its default medium or the main session's effort, whichever is higher (main on high → `effort: "high"`); hard to undo (auth/permission, secrets, money, migration) → one level above that, whatever the size. A review that still missed a bug → one tier up per `~/.claude/agent-tuning.md`.
-   - Fix every P0/P1 → back to 7; a P0 was found → one P0-only re-check. Still P0 after 2 rounds → stop and report. A P0/P1 you cannot fix (it needs access, an environment or a decision you lack) stays ✗ in Exit, naming what it needs and from whom. P2 → list in the final reply.
+8. **Review**: after 7 is green, per `~/.claude/playbooks/code-review.md` (read it first): which reviews the diff owes, on which model, and what a P0 or P1 costs.
 
 **New gate** for a stack or medium: `~/.claude/rules/<name>.md`, `paths:` frontmatter, first line names the toolchain skill to invoke FIRST if the stack has one (design skills stay optional), then a numbered self-check; add its row to Route.
 
