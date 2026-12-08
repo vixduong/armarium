@@ -36,8 +36,24 @@
     "setup-matt-pocock-skills": "off",
     "codebase-memory": "off",
     "implement-spec": "off",
-    "remotion-best-practices": "off"
+    "remotion-best-practices": "off",
+    "schedule": "user-invocable-only",
+    "claude-approvals": "user-invocable-only",
+    "ship-local": "user-invocable-only",
+    "steward": "user-invocable-only",
+    "run": "user-invocable-only",
+    "plugin-authoring": "user-invocable-only",
+    "workflow-authoring": "user-invocable-only",
+    "keybindings-help": "user-invocable-only",
+    "fewer-permission-prompts": "user-invocable-only",
+    "simplify": "user-invocable-only",
+    "init": "user-invocable-only",
+    "prototype": "user-invocable-only",
+    "domain-modeling": "user-invocable-only",
+    "rex": "user-invocable-only",
+    "pr": "user-invocable-only"
   },
+  "syncClaudeAiSkills": false,
   "hooks": {
     "PreToolUse": [
       {
