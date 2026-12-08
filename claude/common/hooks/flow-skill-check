@@ -11,6 +11,7 @@
 # and indented sub-bullets) that names an exception blocks: CLAUDE.md Exit makes it ✗. A turn whose cwd repo changed
 # files the frontend gate's `paths:` cover (commits since the prompt, or dirty files touched since) needs `UI` on its Flow line.
 # A Report turn whose Exit lists the `reviewer` call as ✗ with no such Agent call in the turn is sent back once to make it.
+# A turn whose Flow line names a row with a playbook (route.py), with no read of that file since the last compaction, is sent back once to read it.
 # Self-test: python3 -I ~/.claude/hooks/test_flow_skill_check.py
 import json, os, re, subprocess, sys
 from path_only import which
@@ -27,6 +28,7 @@ EXCEPTION = re.compile(r"(?<!\w)(?:except|but|unless|apart from|(?<!loại )tr�
 ITEM = re.compile(r"\s*(?:(?:[-*]|\d+\.)\s*)?(?:\*\*\s*)?([✓✗])")  # an Exit item starts with its mark; prose may quote one
 EXCLUSIONS = re.compile(r"exclu|loại trừ", re.I)  # the Report row's "exclusions stated" item lists what it excludes
 USER_ONLY = re.compile(r"^disable-model-invocation:\s*true\s*$", re.M)
+PLAYBOOK = re.compile(r"playbooks/([\w.-]+\.md)")
 
 def checked(n):
     """A skill the model can call: its SKILL.md exists and its frontmatter does not reserve it for the user."""
@@ -95,6 +97,8 @@ try:
                     elif b.get("type") == "tool_use":
                         inp = b.get("input") or {}
                         events.append(("tool", b.get("name")))
+                        # shortcut: any tool call whose input names the playbook counts as its read (a Read, a cat, a script; also a grep or a diff of it), upgrade when a session passes this way without reading it
+                        events.extend(("read", n) for n in PLAYBOOK.findall(json.dumps(inp)))
                         if b.get("name") == "Skill":
                             events.append(("call", str(inp.get("skill", "")).split(":")[-1]))
                         elif b.get("name") in ("Agent", "Task"):
@@ -104,6 +108,8 @@ try:
                             events.extend(("agent", n.split(":")[-1]) for n in AGENT_IN_CODE.findall(str(inp.get("code", ""))))
                         if b.get("name") in ("Agent", "Task", "REPL", "Workflow", "SendMessage") and re.search(r"\breviewer\b", json.dumps(inp)):
                             events.append(("names", "reviewer"))  # a reviewer started in a way the two lines above cannot read: a variable, a workflow
+            elif r.get("type") == "system" and r.get("subtype") == "compact_boundary":
+                events.append(("compact", ""))  # what was read before it is no longer in context
             elif r.get("type") == "user" and (isinstance(content, str) or (isinstance(content, list) and not any(
                     isinstance(b, dict) and b.get("type") == "tool_result" for b in content))):  # a prompt: text, or text + image; tool results are lists
                 if REVIEWER_FED in (content if isinstance(content, str) else " ".join(str(b.get("text", "")) for b in content if isinstance(b, dict))):
@@ -179,6 +185,12 @@ if any(i > turn for i in flows):
                 "Over 40 lines, or two or more source files (two files count; each data file counts) → call `reviewer` now on the version delivered, "
                 "then reply. Neither holds → the item says which count shows it.")
             reasons.append(owed)
+    books, compacted = route.playbooks(), max([i for i, (kind, _) in enumerate(events) if kind == "compact"], default=-1)
+    # shortcut: only a Flow line in the closed form names its row here; a free-form line is not checked, upgrade when a kit round shows that miss
+    unread = sorted({books[r] for ln in turn_flows for r in route.ids(ln.split("Flow:", 1)[1], TABLE) if r in books} - {v for kind, v in events[compacted + 1:] if kind == "read"})
+    if unread:
+        reasons.append("The Flow line names a row whose steps are in a playbook (%s, at the path its Route row gives), and that file has not been read "
+            "since the last compaction: read it now and follow it." % ", ".join("`playbooks/%s`" % n for n in unread))
     ui_flow = any(re.search(r"\bUI\b", ln) or re.match(r"\s*Flow:\s*`?Git\b", ln) for ln in turn_flows)  # a Git op commits UI files without building them
     since = events[turn][1] if turn >= 0 else None
     if not ui_flow and since and data.get("cwd") and not active:
