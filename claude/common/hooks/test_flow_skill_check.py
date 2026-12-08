@@ -319,11 +319,17 @@ SLOW = [("git options repeated", "git" + " -C git" * 20000), ("a command start b
 for name, cmd in SLOW:
     t0 = time.time(); run([prompt("commit it"), asst(GFLOW, bash(cmd)), asst(DONE)]); dt = time.time() - t0
     if dt > 3: fails += 1; print("FAIL HK3 on a long input, %s: %.1f s" % (name, dt))
-# HK3: a tool input nested past the recursion limit is read, and the hook's other checks still run
-deep = {"command": "git commit -m x"}
-for _ in range(3000): deep = {"a": deep}
-r = run([prompt("commit it"), asst(GFLOW, {"type": "tool_use", "name": "Bash", "input": deep}), asst(DONE)])
-if not blocked(r) or "git status" not in r[1].get("reason", ""): fails += 1; print("FAIL HK3: an op under 3000 levels of nesting is read", str(r)[:200])
+# HK3: an op under 3000 levels of nesting is read where this Python's json can read the record (the limit is the build's: Windows stops near 3000);
+# where it cannot, the record is skipped and the hook says so
+deep_line = '{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":' + '{"a":' * 3000 + '{"command":"git commit -m x"}' + '}' * 3000 + '}]}}'
+try:
+    json.loads(deep_line); readable = True
+except RecursionError:
+    readable = False
+t = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False, encoding="utf-8")
+t.write(json.dumps(prompt("commit it")) + "\n" + json.dumps(asst(GFLOW)) + "\n" + deep_line + "\n" + json.dumps(asst(DONE))); t.close()
+p = subprocess.run([sys.executable, HOOK], input=json.dumps({"transcript_path": t.name}), capture_output=True, text=True, encoding="utf-8", env=ENV)
+if not ("git status" in p.stdout if readable else "nested too deep" in p.stderr): fails += 1; print("FAIL HK3: an op under 3000 levels of nesting is read, or its record reported as skipped (readable %s)" % readable, p.stdout[:200], p.stderr[:120])
 # A record nested deeper than json can read or write is skipped, and the other checks of the turn still run (a missing skill call here)
 for depth in (70000, 200000):
     t = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False, encoding="utf-8")
