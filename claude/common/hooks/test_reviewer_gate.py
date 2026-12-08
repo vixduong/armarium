@@ -87,8 +87,10 @@ if blocked(r): fails += 1; print("FAIL the Git row is no prose row: %s" % (r,))
 # ids only in the closed form: each id as the table spells it, then the end of the line or ( : → or a dash. Any other line is judged by the old row names.
 r = run([asst(text("Flow: Plan the migration, then surgical-patch"), write("/r/convert.py", 250)), asst(agent("reviewer")), asst(text("done"))])
 if blocked(r): fails += 1; print("FAIL a free-form line that opens with an id word is judged as before (no prose row named): %s" % (r,))
-r = run([asst(text("Flow: Agent docs + UI"), write("/r/convert.py", 250)), asst(agent("reviewer")), asst(text("done"))])
+r = run([asst(text("Flow: Agent docs and UI"), write("/r/convert.py", 250)), asst(agent("reviewer")), asst(text("done"))])
 if not blocked(r): fails += 1; print("FAIL a free-form prose line with an id word later is judged as before (prose only): %s" % (r,))
+r = run([asst(text("Flow: Agent docs + UI"), write("/r/convert.py", 250)), asst(agent("reviewer")), asst(text("done"))])  # S6: a row spelled as its Task cell opens is the closed form
+if blocked(r): fails += 1; print("FAIL a row by its label joined to the UI row names a code row: %s" % (r,))
 with tempfile.TemporaryDirectory() as tree:  # a CLAUDE.md the hook cannot decode: no rows, the old names still judge, and the hook does not crash
     os.makedirs(os.path.join(tree, "hooks"))
     for name in ("reviewer-gate", "route.py", "path_only.py"): shutil.copy(os.path.join(os.path.dirname(HOOK), name), os.path.join(tree, "hooks", name))
