@@ -33,7 +33,7 @@ USER_ONLY = re.compile(r"^disable-model-invocation:\s*true\s*$", re.M)
 PLAYBOOK = re.compile(r"playbooks/([\w.-]+\.md)")
 # HK3: the Git row's ops and its status calls, and the Agent docs row's line count, read where a command starts in the commands a tool call runs.
 # shortcut: a quoted text that opens with the command (a commit message "git status: ...") counts as a run, upgrade when a session passes that way. Every run and every repeat is bounded, so a long input stays linear (the hook's timeout is 15 s).
-START = r"(?:^|[\n;&|(`'\"]|\b(?:then|do|else)|-exec(?:dir)?)[ \t]*(?:(?:rtk(?:[ \t]+proxy)?|sudo|command|time|xargs(?:[ \t]+-\S{1,20}(?:[ \t]+(?!wc\b|git\b)[^-\s]\S{0,20})?){0,4})[ \t]+|\w{1,40}=\S{0,200}[ \t]+){0,6}"
+START = r"(?:^|[\n;&|(`'\"]|\b(?:then|do|else)|-exec(?:dir)?)[ \t]*(?:(?:rtk(?:[ \t]+proxy)?|sudo|command|time|xargs(?:[ \t]+-\S{1,20}(?:[ \t]+(?!(?:wc|git|xargs|rtk|sudo|command|time)\b|\w{1,40}=)[^-\s]\S{0,20})?){0,4})[ \t]+|\w{1,40}=\S{0,200}[ \t]+){0,6}"
 GIT = re.compile(START + r"git(?:[ \t]+-[Cc][ \t]+(?:\"[^\"\n]{1,300}\"|'[^'\n]{1,300}'|\S{1,300})|[ \t]+--[\w-]{1,40}(?:=\S{1,300})?){0,8}[ \t]+(status|commit|push|merge|rebase|tag)(?![\w-])"
                  r"(?:([ \t]+(?:-l|--list|-n\d{0,3}|--abort|--quit)(?![\w-]))|([ \t]*(?:$|[\n;&|)`'\"])))?", re.M)
 WC = re.compile(START + r"wc[ \t]+(?:-\w{1,20}[ \t]+){0,6}(?:-[A-Za-z]{0,20}l|--lines)(?![\w-])", re.M)
@@ -119,11 +119,15 @@ try:
     data = json.loads(sys.stdin.buffer.read().decode("utf-8"))  # Claude Code sends UTF-8; Windows would decode stdin as cp1252
     active = bool(data.get("stop_hook_active"))
     events = []  # (kind, value) in transcript order: text, call, slash, prompt
+    deep = False  # a record, or the raw text of a tool input, was skipped: nested deeper than json can read or write
     with open(data.get("transcript_path") or "", encoding="utf-8") as f:
         for line in f:
             try:
                 r = json.loads(line)
-            except (ValueError, RecursionError):  # malformed, or nested deeper than json can read: the line is skipped and the rest is still checked
+            except ValueError:  # malformed: the line is skipped and the rest is still checked
+                continue
+            except RecursionError:
+                deep = True
                 continue
             if r.get("isSidechain"):
                 continue
@@ -131,27 +135,28 @@ try:
             if r.get("type") == "assistant" and isinstance(content, list):
                 for b in content:
                     if b.get("type") == "text":
-                        events.append(("text", b.get("text") or ""))
+                        events.append(("text", b.get("text") if isinstance(b.get("text"), str) else ""))
                     elif b.get("type") == "tool_use":
                         inp = b.get("input") or {}
                         try:
                             raw = json.dumps(inp)
-                        except RecursionError:  # nested deeper than json can write: read as an empty input
-                            inp, raw = {}, "{}"
+                        except RecursionError:  # its commands are still read below; a playbook or reviewer named only in the raw text is not
+                            raw, deep = "{}", True
+                        code = inp.get("code") if isinstance(inp.get("code"), str) else ""  # str() of a deep list would raise RecursionError
                         events.append(("tool", b.get("name")))
                         # shortcut: any tool call whose input names the playbook counts as its read (a Read, a cat, a script; also a grep or a diff of it), upgrade when a session passes this way without reading it
                         events.extend(("read", n) for n in PLAYBOOK.findall(raw))
                         events.extend(git_events(inp))
                         events.extend(("wc", "") for c in commands(inp) if WC.search(c))
-                        if b.get("name") in ("Edit", "Write", "MultiEdit", "NotebookEdit") or EDIT_IN_CODE.search(str(inp.get("code", ""))[:SCAN]):
+                        if b.get("name") in ("Edit", "Write", "MultiEdit", "NotebookEdit") or EDIT_IN_CODE.search(code[:SCAN]):
                             events.append(("edit", ""))
                         if b.get("name") == "Skill":
                             events.append(("call", str(inp.get("skill", "")).split(":")[-1]))
                         elif b.get("name") in ("Agent", "Task"):
                             events.append(("agent", str(inp.get("subagent_type", "")).split(":")[-1]))
                         else:
-                            events.extend(("call", n.split(":")[-1]) for n in CALL_IN_CODE.findall(str(inp.get("code", ""))))
-                            events.extend(("agent", n.split(":")[-1]) for n in AGENT_IN_CODE.findall(str(inp.get("code", ""))))
+                            events.extend(("call", n.split(":")[-1]) for n in CALL_IN_CODE.findall(code))
+                            events.extend(("agent", n.split(":")[-1]) for n in AGENT_IN_CODE.findall(code))
                         if b.get("name") in ("Agent", "Task", "REPL", "Workflow", "SendMessage") and re.search(r"\breviewer\b", raw):
                             events.append(("names", "reviewer"))  # a reviewer started in a way the two lines above cannot read: a variable, a workflow
             elif r.get("type") == "system" and r.get("subtype") == "compact_boundary":
@@ -169,6 +174,8 @@ try:
     last = data.get("last_assistant_message")  # the final reply may not be in the transcript yet
     if isinstance(last, str) and last and ("text", last) not in events:  # count it once if the transcript already has it
         events.append(("text", last))
+    if deep:
+        sys.stderr.write("flow-skill-check: a record nested too deep was skipped\n")
 except Exception as e:  # a Stop hook never fails the turn; the stderr line tells a skipped check from a pass
     sys.stderr.write("flow-skill-check: not checked (%s)\n" % type(e).__name__)
     sys.exit(0)
