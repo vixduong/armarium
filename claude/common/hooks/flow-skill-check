@@ -12,6 +12,7 @@
 # files the frontend gate's `paths:` cover (commits since the prompt, or dirty files touched since) needs `UI` on its Flow line.
 # A Report turn whose Exit lists the `reviewer` call as ✗ with no such Agent call in the turn is sent back once to make it.
 # A turn on a row with a playbook is sent back once when its Exit lacks a ✓ or ✗ line for an id of the playbook's Exit items (HK9).
+# A Git turn that ran an op with no `git status` before and after it, and an Agent docs turn that edited a file with no `wc -l`, are sent back once (HK3); the commands are read from the `command` and `code` of the turn's tool calls.
 # A turn whose Flow line names a row with a playbook (route.py), with no read of that file since the last compaction, is sent back once to read it.
 # Self-test: python3 -I ~/.claude/hooks/test_flow_skill_check.py
 import json, os, re, subprocess, sys
@@ -30,6 +31,42 @@ ITEM = re.compile(r"\s*(?:(?:[-*]|\d+\.)\s*)?(?:\*\*\s*)?([✓✗])")  # an Exit
 EXCLUSIONS = re.compile(r"exclu|loại trừ", re.I)  # the Report row's "exclusions stated" item lists what it excludes
 USER_ONLY = re.compile(r"^disable-model-invocation:\s*true\s*$", re.M)
 PLAYBOOK = re.compile(r"playbooks/([\w.-]+\.md)")
+# HK3: the Git row's ops and its status calls, and the Agent docs row's line count, read where a command starts in the commands a tool call runs.
+# shortcut: a quoted text that opens with the command (a commit message "git status: ...") counts as a run, upgrade when a session passes that way. Every run and every repeat is bounded, so a long input stays linear (the hook's timeout is 15 s).
+START = r"(?:^|[\n;&|(`'\"]|\b(?:then|do|else)|-exec(?:dir)?)[ \t]*(?:(?:rtk(?:[ \t]+proxy)?|sudo|command|time|xargs(?:[ \t]+-\S{1,20}(?:[ \t]+(?!wc\b|git\b)[^-\s]\S{0,20})?){0,4})[ \t]+|\w{1,40}=\S{0,200}[ \t]+){0,6}"
+GIT = re.compile(START + r"git(?:[ \t]+-[Cc][ \t]+(?:\"[^\"\n]{1,300}\"|'[^'\n]{1,300}'|\S{1,300})|[ \t]+--[\w-]{1,40}(?:=\S{1,300})?){0,8}[ \t]+(status|commit|push|merge|rebase|tag)(?![\w-])"
+                 r"(?:([ \t]+(?:-l|--list|-n\d{0,3}|--abort|--quit)(?![\w-]))|([ \t]*(?:$|[\n;&|)`'\"])))?", re.M)
+WC = re.compile(START + r"wc[ \t]+(?:-\w{1,20}[ \t]+){0,6}(?:-[A-Za-z]{0,20}l|--lines)(?![\w-])", re.M)
+
+
+EDIT_IN_CODE = re.compile(r"(?<![\w.])(?:edit|write)\(|\btools\.(?:Edit|Write|MultiEdit|NotebookEdit)\b")  # a file change made inside a REPL script. shortcut: a script that only names the call (a grep for "edit(") counts too, upgrade when a turn that changed nothing is sent back for wc -l
+SCAN = 200000  # characters of one command that are read: the rest of a longer one is not a command a person wrote
+
+
+def commands(inp):
+    """The strings a tool input runs: the values under a command or code key, at any depth (a description, a prompt or the text of an Edit is not a run).
+    A stack, not recursion: an input nested past the recursion limit must not end the hook."""
+    out, todo = [], [(inp, None)]
+    while todo:
+        v, key = todo.pop()
+        if isinstance(v, dict):
+            todo.extend((x, k) for k, x in reversed(list(v.items())))
+        elif isinstance(v, list):
+            todo.extend((x, key) for x in reversed(v))
+        elif isinstance(v, str) and key in ("command", "code", "cmd", "script"):
+            out.append(v[:SCAN])
+    return out
+
+
+def git_events(inp):
+    """("git", "status") and ("git", "op") in command order; tag with no name, tag -l, merge-base and --abort are not ops."""
+    for c in commands(inp):
+        for m in GIT.finditer(c):
+            if m.group(1) == "status":
+                yield ("git", "status")
+            elif not ((m.group(2) and (m.group(1) == "tag" or "-n" not in m.group(2))) or (m.group(1) == "tag" and m.group(3) is not None)):  # -n lists tags; commit -n and push -n are ops
+                yield ("git", "op")
+
 
 def checked(n):
     """A skill the model can call: its SKILL.md exists and its frontmatter does not reserve it for the user."""
@@ -86,7 +123,7 @@ try:
         for line in f:
             try:
                 r = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):  # malformed, or nested deeper than json can read: the line is skipped and the rest is still checked
                 continue
             if r.get("isSidechain"):
                 continue
@@ -97,9 +134,17 @@ try:
                         events.append(("text", b.get("text") or ""))
                     elif b.get("type") == "tool_use":
                         inp = b.get("input") or {}
+                        try:
+                            raw = json.dumps(inp)
+                        except RecursionError:  # nested deeper than json can write: read as an empty input
+                            inp, raw = {}, "{}"
                         events.append(("tool", b.get("name")))
                         # shortcut: any tool call whose input names the playbook counts as its read (a Read, a cat, a script; also a grep or a diff of it), upgrade when a session passes this way without reading it
-                        events.extend(("read", n) for n in PLAYBOOK.findall(json.dumps(inp)))
+                        events.extend(("read", n) for n in PLAYBOOK.findall(raw))
+                        events.extend(git_events(inp))
+                        events.extend(("wc", "") for c in commands(inp) if WC.search(c))
+                        if b.get("name") in ("Edit", "Write", "MultiEdit", "NotebookEdit") or EDIT_IN_CODE.search(str(inp.get("code", ""))[:SCAN]):
+                            events.append(("edit", ""))
                         if b.get("name") == "Skill":
                             events.append(("call", str(inp.get("skill", "")).split(":")[-1]))
                         elif b.get("name") in ("Agent", "Task"):
@@ -107,7 +152,7 @@ try:
                         else:
                             events.extend(("call", n.split(":")[-1]) for n in CALL_IN_CODE.findall(str(inp.get("code", ""))))
                             events.extend(("agent", n.split(":")[-1]) for n in AGENT_IN_CODE.findall(str(inp.get("code", ""))))
-                        if b.get("name") in ("Agent", "Task", "REPL", "Workflow", "SendMessage") and re.search(r"\breviewer\b", json.dumps(inp)):
+                        if b.get("name") in ("Agent", "Task", "REPL", "Workflow", "SendMessage") and re.search(r"\breviewer\b", raw):
                             events.append(("names", "reviewer"))  # a reviewer started in a way the two lines above cannot read: a variable, a workflow
             elif r.get("type") == "system" and r.get("subtype") == "compact_boundary":
                 events.append(("compact", ""))  # what was read before it is no longer in context
@@ -199,6 +244,18 @@ if any(i > turn for i in flows):
         if missing:
             reasons.append("The Exit has no ✓ or ✗ line that opens with %s of `playbooks/%s`: one line per id of its Exit items, the id first, ✓ with its evidence or ✗ with the reason."
                 % (", ".join("`%s`" % i for i in missing), n))
+    # HK3 (issue #46): two Done-when items a machine can check. shortcut: an op or an edit made by a subagent or hidden in a script file is not seen; upgrade when a session passes that way
+    done = events[turn + 1:]
+    git = [v for kind, v in done if kind == "git"]
+    turn_ids = {r for ln in turn_flows for r in route.ids(ln.split("Flow:", 1)[1], TABLE)}  # a row named anywhere on a closed-form line, or first on any line
+    if "op" in git and ("Git" in turn_ids or any(re.match(r"\s*Flow:\s*`?Git\b", ln) for ln in turn_flows)):
+        gaps = [w for w, part in (("before", git[:git.index("op")]), ("after", git[len(git) - git[::-1].index("op"):])) if "status" not in part]
+        if gaps:
+            reasons.append("The Git row asks for `git status` before and after the op, and this turn ran none %s it. Run `git status` now and show it; "
+                "a status that was not run before the op cannot be made up, so that item is ✗." % " or ".join(gaps))
+    if (("Agent" in turn_ids or any(re.match(r"\s*Flow:\s*`?Agent docs\b", ln) for ln in turn_flows)) and ("wc", "") not in done and ("edit", "") in done):
+        reasons.append("The Agent docs row compares `wc -l` with the count before the edit, and this turn ran no `wc -l`. "
+            "Run it now on the files you changed and state the growth and its reason, or list the item ✗.")
     ui_flow = any(re.search(r"\bUI\b", ln) or re.match(r"\s*Flow:\s*`?Git\b", ln) for ln in turn_flows)  # a Git op commits UI files without building them
     since = events[turn][1] if turn >= 0 else None
     if not ui_flow and since and data.get("cwd") and not active:
