@@ -26,6 +26,7 @@ def tool_result(t): return {"type": "user", "message": {"role": "user", "content
 FLOW = text("Flow: Code flow (feature track: `lean-build` + `tdd`; spec is the contract, `/implement`)")
 DONE = text("- ✓ gate green: bin/check")  # a final reply with an Exit list
 def agent(n): return {"type": "tool_use", "name": "Agent", "input": {"subagent_type": n, "prompt": "x"}}
+def tool(n): return {"type": "tool_use", "name": n, "input": {}}
 RFLOW = text("Flow: Report (doanh thu quý 3 theo vùng)")
 
 def run(records, active=False, path=None, last=None, cwd=None):
@@ -46,6 +47,13 @@ CASES = [  # (name, records, active, expect_block)
     ("both called", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(DONE)], False, False),
     ("a Code row that mentions answer directly still needs its skill", [asst(text("Flow: Code flow (`tdd`), not answer directly")), asst(DONE)], False, True),
     ("answer-directly Flow needs no Exit", [asst(text("Flow: answer directly (code review, no file change)")), asst(text("review"))], False, False),
+    # issue #41, K1: the chat exemption is decided from the turn's tool calls (its first table: three one-question transcripts)
+    ("answer-directly with a tool call owes the Exit", [asst(text("Flow: answer directly"), tool("Read")), asst(text("slugify drops the marks."))], False, True),
+    ("answer-directly with a tool call and an Exit passes", [asst(text("Flow: answer directly"), tool("Read")), asst(text("slugify drops the marks.\n- ✓ source: calc/text.py:3"))], False, False),
+    ("the chat row by its Route name owes the Exit", [asst(text("Flow: Question answered in chat"), tool("Read")), asst(text("slugify drops the marks."))], False, True),
+    ("no Flow line, a tool call, no Exit: not judged", [asst(tool("Read")), asst(text("slugify drops the marks."))], False, False),
+    ("a tool call of an earlier turn does not make this chat answer owe an Exit", [prompt("fix it"), asst(FLOW, skill("lean-build"), skill("tdd"), tool("Edit")), asst(DONE),
+        prompt("and what does slugify do?"), asst(text("Flow: answer directly")), asst(text("It drops the marks."))], False, False),
     ("user-only skill needs no Skill call", [asst(text("Flow: Plan or spec only → `wayfinder`")), asst(DONE)], False, False),
     ("user-only skill beside a normal one", [asst(text("Flow: Plan or spec only → `wayfinder`, `tdd`")), asst(DONE)], False, True),
     ("none called", [asst(FLOW), asst(text("done"))], False, True),

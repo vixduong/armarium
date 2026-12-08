@@ -243,10 +243,15 @@ r = run([START, WORK, said("- ✗ gate: bin/check failed"), said("so it is not d
 check("only the last reply counts", nudged(r[4]), r[4])
 r = run([START, said("4"), SETTLE])
 check("no Flow line (chat answer): settles", r[2] is None, r[2])
+# issue #41, K1: the chat row is exempt from the Exit only in a run that called no tool
+r = run([START, {"ev": "msg", "text": "Flow: answer directly", "calls": 0}, said("It is 4."), SETTLE])
+check("Flow: answer directly with no tool call needs no Exit list", r[3] is None, r[3])
 r = run([START, {"ev": "msg", "text": "Flow: answer directly", "calls": 1}, said("It is 4."), SETTLE])
-check("Flow: answer directly needs no Exit list", r[3] is None, r[3])
+check("Flow: answer directly with a tool call owes the Exit list", nudged(r[3]), r[3])
+r = run([START, {"ev": "msg", "text": "Flow: answer directly", "calls": 1}, said("It is 4.\n- ✓ source: calc.py:3"), SETTLE])
+check("Flow: answer directly with a tool call and an Exit list settles", r[3] is None, r[3])
 r = run([START, {"ev": "msg", "text": "`Flow: Question answered in chat, no file change` — reviewing a diff", "calls": 1}, said("Findings: none."), SETTLE])
-check("the chat row written by its Route name needs no Exit list", r[3] is None, r[3])
+check("the chat row written by its Route name, with a tool call, owes the Exit list", nudged(r[3]), r[3])
 r = run([START, WORK, said("done"), {"ev": "settle", "outcome": "aborted"}, {"ev": "settle", "outcome": "error"}])
 check("an aborted or failed run is left alone", r[3] is None and r[4] is None, r[3:])
 KEPT = {"type": "custom", "customType": "other-extension"}
