@@ -344,5 +344,13 @@ case("pi/AGENTS.md one byte over its cap fails", 1, "pi/AGENTS.md is %d bytes, o
 case("CLAUDE.md exactly at its cap passes", 0, "check: ok", files={"claude/common/CLAUDE.md": "a" * CAP})
 case("CLAUDE.md at its cap in CRLF passes", 0, "check: ok", files={"claude/common/CLAUDE.md": "a" * (CAP - 1) + "\r\n"})
 
+# A playbook is read whole, so each file under claude/common/playbooks/ has one cap.
+BOOK_CAP = int(re.search(r"PLAYBOOK_CAP = (\d+)", open(CHECK, encoding="utf-8").read()).group(1))
+case("a playbook one byte over its cap fails", 1, "claude/common/playbooks/big.md is %d bytes, over the %d cap of a playbook" % (BOOK_CAP + 1, BOOK_CAP),
+     files={"claude/common/playbooks/big.md": "a" * (BOOK_CAP + 1)})
+case("a playbook at its cap passes", 0, "check: ok", files={"claude/common/playbooks/ok.md": "a" * BOOK_CAP})
+case("CLAUDE.md names a playbook that does not exist: fails", 1, "claude/common/CLAUDE.md points to ~/.claude/playbooks/gone.md, which does not exist",
+     files={"claude/common/CLAUDE.md": "| Unlisted: no row fits | read `~/.claude/playbooks/gone.md` first | none | its Exit |\n"})
+
 print("FAILS %d of %d" % (fails, total))
 sys.exit(1 if fails else 0)

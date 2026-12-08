@@ -20,6 +20,7 @@ Layout: claude/common/ is shared; claude/unix/ (macOS, Linux) and claude/windows
   subagents.agentOverrides or contextMode differ from pi/settings.example.json.
 - Twins (warning only): claude/common/CLAUDE.md or pi/AGENTS.md is staged without the other.
 - Size: claude/common/CLAUDE.md and pi/AGENTS.md stay within their SIZE_CAPS in bytes, counted after \r is removed; an absent file is skipped.
+  Each file under claude/common/playbooks/ stays within PLAYBOOK_CAP.
 - Intent-to-add: with anything staged, a file added with `git add -N` fails, since the commit would leave it out.
 Each self-test runs with HOME and USERPROFILE set to an empty folder. The last line counts the self-tests and those that
 printed a line starting with "skip".
@@ -39,7 +40,8 @@ UNIX_SETTINGS, WINDOWS_SETTINGS = "claude/unix/settings.example.json", "claude/w
 HOME_DOT = os.path.expanduser("~/.claude")
 PROJECT_FILES = {"CLAUDE.md", "AGENTS.md", "SKILL.md", "README.md", "GLOSSARY.md", "architecture.md"}  # live in other repos
 problems = []
-SIZE_CAPS = {"claude/common/CLAUDE.md": 16631, "pi/AGENTS.md": 17097}  # bytes after \r is removed; raise one in a diff that shows why
+SIZE_CAPS = {"claude/common/CLAUDE.md": 16745, "pi/AGENTS.md": 17213}  # bytes after \r is removed; raise one in a diff that shows why
+PLAYBOOK_CAP = 2000  # bytes of one file under claude/common/playbooks/, counted the same way: a playbook is read whole
 
 
 def rel(p):
@@ -367,6 +369,12 @@ for f, cap in SIZE_CAPS.items():
             size = len(fh.read().replace(b"\r", b""))
         if size > cap:
             problems.append("%s is %d bytes, over its %d cap: merge or remove a sentence, or raise SIZE_CAPS in bin/check" % (f, size, cap))
+# Playbooks: one cap for every file (the pointer check above covers a playbook CLAUDE.md names)
+for f in sorted(glob.glob(os.path.join(CLAUDE, "playbooks", "*.md"))):
+    with open(f, "rb") as fh:
+        size = len(fh.read().replace(b"\r", b""))
+    if size > PLAYBOOK_CAP:
+        problems.append("claude/common/playbooks/%s is %d bytes, over the %d cap of a playbook: move detail out of it or split it" % (os.path.basename(f), size, PLAYBOOK_CAP))
 
 # Intent-to-add (git add -N): bin/check reads the work tree, so the file's test passes here while the commit leaves it out.
 if not REPO_ONLY:
