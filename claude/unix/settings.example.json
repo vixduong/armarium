@@ -20,6 +20,7 @@
     "claude-fable-5-2",
     "claude-haiku-5-5"
   ],
+  "outputStyle": "Concise",
   "skillOverrides": {
     "caveman-review": "off",
     "codebase-design": "off",
@@ -35,8 +36,23 @@
     "setup-matt-pocock-skills": "off",
     "codebase-memory": "off",
     "implement-spec": "off",
-    "remotion-best-practices": "off"
+    "remotion-best-practices": "off",
+    "schedule": "user-invocable-only",
+    "claude-approvals": "user-invocable-only",
+    "ship-local": "user-invocable-only",
+    "steward": "user-invocable-only",
+    "run": "user-invocable-only",
+    "plugin-authoring": "user-invocable-only",
+    "keybindings-help": "user-invocable-only",
+    "fewer-permission-prompts": "user-invocable-only",
+    "simplify": "user-invocable-only",
+    "init": "user-invocable-only",
+    "prototype": "name-only",
+    "domain-modeling": "name-only",
+    "rex": "name-only",
+    "pr": "name-only"
   },
+  "syncClaudeAiSkills": false,
   "hooks": {
     "PreToolUse": [
       {

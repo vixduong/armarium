@@ -27,9 +27,24 @@ FLOW = text("Flow: Code flow (feature track: `lean-build` + `tdd`; spec is the c
 DONE = text("- ✓ gate green: bin/check")  # a final reply with an Exit list
 def agent(n): return {"type": "tool_use", "name": "Agent", "input": {"subagent_type": n, "prompt": "x"}}
 def tool(n): return {"type": "tool_use", "name": n, "input": {}}
-RFLOW = text("Flow: Report (doanh thu quý 3 theo vùng)")
+RFLOW = text("Flow: Report on Q3 revenue by region")  # free form: it names the Report row for the reviewer check and, not being the closed form, no playbook row
+RFLOW2 = text("Flow: Report (doanh thu quý 3 theo vùng)")  # the closed form: the row whose Flow cell names playbooks/report.md
+RBOOK = {"type": "tool_use", "name": "Read", "input": {"file_path": "/home/u/.claude/playbooks/report.md"}}
 UFLOW = text("Flow: Unlisted (run the asked command)")  # the row whose Flow cell names playbooks/unlisted.md
 BOOK = {"type": "tool_use", "name": "Read", "input": {"file_path": "/home/u/.claude/playbooks/unlisted.md"}}
+UDONE = text("- ✓ `ran`: python3 -c …, exit 0\n- ✓ `changed`: stats.txt\n- ✓ `left`: nothing")  # an Exit with the ids of playbooks/unlisted.md
+PFLOW2 = text('Flow: Plan (rate limiter for the API)')  # the closed form: the row whose Flow cell names playbooks/plan.md (S6)
+PBOOK = {"type": "tool_use", "name": "Read", "input": {"file_path": "/home/u/.claude/playbooks/plan.md"}}
+PDONE = text('- ✓ `plan-names`: 4 files, `make check`, 3 acceptance checks\n- ✓ `plan-reviewed`: not a risk area and no one-way door')  # an Exit with the ids of playbooks/plan.md
+AFLOW2 = text('Flow: Agent docs (`writing-for-agents`)')  # the closed form: the row whose Flow cell names playbooks/agent-docs.md (S6)
+ABOOK = {"type": "tool_use", "name": "Read", "input": {"file_path": "/home/u/.claude/playbooks/agent-docs.md"}}
+ADONE = text('- ✓ `pointers`: 2 targets, both `ls`-verified\n- ✓ `line-count`: `wc -l` 118 before, 118 after\n- ✓ `diff-removals`: `git diff` removes 1 line, the one replaced')  # an Exit with the ids of playbooks/agent-docs.md
+def bash(c): return {"type": "tool_use", "name": "Bash", "input": {"command": c}}
+GFLOW = text("Flow: Git (commit calc/text.py)")  # the closed form: the row whose Flow cell names playbooks/git.md (S6)
+GBOOK = {"type": "tool_use", "name": "Read", "input": {"file_path": "/home/u/.claude/playbooks/git.md"}}
+GDONE = text("- ✓ `asked-op`: git commit, exit 0\n- ✓ `git-status`: shown before and after\n- ✓ `staged`: calc/text.py only")  # an Exit with the ids of playbooks/git.md
+AFLOW = text("Flow: Agent docs (`writing-for-agents`)")
+WFA = skill("writing-for-agents")
 COMPACT = {"type": "system", "subtype": "compact_boundary", "content": "Conversation compacted"}
 
 def run(records, active=False, path=None, last=None, cwd=None):
@@ -62,11 +77,73 @@ CASES = [  # (name, records, active, expect_block)
     ("free text right after a separator is not the closed form: judged as before", [asst(text("Flow: Question; see notes")), asst(text("It drops the marks."))], False, True),
     # HK2 (issue #46): a row whose Flow cell names a playbook needs a read of that file since the last compaction
     ("a row with a playbook, the playbook not read: sent back", [prompt("run it"), asst(UFLOW, tool("Bash")), asst(DONE)], False, True),
-    ("the playbook read after the Flow line: passes", [prompt("run it"), asst(UFLOW, BOOK, tool("Bash")), asst(DONE)], False, False),
-    ("a shell call that names the playbook counts as the read", [prompt("run it"), asst(UFLOW, {"type": "tool_use", "name": "Bash", "input": {"command": "cat ~/.claude/playbooks/unlisted.md"}}), asst(DONE)], False, False),
-    ("the playbook read in an earlier turn of the session: passes", [prompt("a"), asst(BOOK), prompt("run it"), asst(UFLOW, tool("Bash")), asst(DONE)], False, False),
+    ("the playbook read after the Flow line: passes", [prompt("run it"), asst(UFLOW, BOOK, tool("Bash")), asst(UDONE)], False, False),
+    ("a shell call that names the playbook counts as the read", [prompt("run it"), asst(UFLOW, {"type": "tool_use", "name": "Bash", "input": {"command": "cat ~/.claude/playbooks/unlisted.md"}}), asst(UDONE)], False, False),
+    ("the playbook read in an earlier turn of the session: passes", [prompt("a"), asst(BOOK), prompt("run it"), asst(UFLOW, tool("Bash")), asst(UDONE)], False, False),
     ("the only read is before the last compaction: sent back", [prompt("a"), asst(BOOK), COMPACT, prompt("run it"), asst(UFLOW, tool("Bash")), asst(DONE)], False, True),
     ("the playbook block is given once: the retry passes", [prompt("run it"), asst(UFLOW, tool("Bash")), asst(DONE)], True, False),
+    # S5b (issue #46): the Report row has a playbook, and its Exit names the reviewer item by the id `rederived`
+    ("the Report row in the closed form, its playbook not read: sent back", [asst(RFLOW2, agent("reviewer")), asst(text("- ✓ `reviewer` re-derived the totals"))], False, True),
+    ("the Report playbook read and the reviewer call made: passes", [asst(RFLOW2, RBOOK, agent("reviewer")), asst(text("- ✓ `traced`: data/q3.csv\n- ✓ `totals`: 3 regions add up\n- ✓ `rederived`: the call agreed with every total"))], False, False),
+    ("the reviewer item by its id, ✗ with no call: sent back to make it", [asst(RFLOW2, RBOOK), asst(text("- ✓ `traced`: data/q3.csv\n- ✓ `totals`: 3 regions add up\n- ✗ `rederived`: not called, 2 source files"))], False, True),
+    ("the reviewer item by its id, ✓ with no call in the session: blocked", [asst(RFLOW2, RBOOK), asst(text("- ✓ `traced`: data/q3.csv\n- ✓ `totals`: 3 regions add up\n- ✓ `rederived`: not needed, 34 lines, 2 sources"))], False, True),
+    # HK9 (issue #46): the Exit holds one ✓ or ✗ line for each id of the row's playbook, the id being the line's first word
+    ("HK9: an id of the playbook with no line in the Exit: sent back", [prompt("run it"), asst(UFLOW, BOOK, tool("Bash")), asst(text("- ✓ `ran`: python3 -c …, exit 0"))], False, True),
+    ("HK9: an id named on a line with no mark is missing", [prompt("run it"), asst(UFLOW, BOOK, tool("Bash")), asst(text("- ✓ `ran`: exit 0\nchanged and left: nothing to say"))], False, True),
+    ("HK9: a longer word that holds an id is not the id", [prompt("run it"), asst(UFLOW, BOOK, tool("Bash")), asst(text("- ✓ `ran`: exit 0\n- ✓ unchanged files\n- ✓ `left`: nothing"))], False, True),
+    ("HK9: one line that holds three ids as words is one item", [prompt("run it"), asst(UFLOW, BOOK, tool("Bash")), asst(text("- ✓ `ran`: the command ran, nothing changed or left"))], False, True),
+    ("HK9: ids with no backticks, a ✗ among them: passes", [prompt("run it"), asst(UFLOW, BOOK, tool("Bash")), asst(text("- ✓ ran: exit 0\n- ✗ changed: stats.txt was not written\n- ✓ left: nothing"))], False, False),
+    ("HK9: an id in capitals or in bold counts", [prompt("run it"), asst(UFLOW, BOOK, tool("Bash")), asst(text("- ✓ Ran: exit 0\n- ✓ **changed**: stats.txt\n1. ✓ LEFT: nothing"))], False, False),
+    ("HK9: the Exit as a table, the id in the first cell: passes", [prompt("run it"), asst(UFLOW, BOOK, tool("Bash")), asst(text("| id | |\n|---|---|\n| `ran` | ✓ exit 0 |\n| `changed` | ✓ stats.txt |\n| `left` | ✓ nothing |"))], False, False),
+    ("HK9: the id block is given once: the retry passes", [prompt("run it"), asst(UFLOW, BOOK, tool("Bash")), asst(text("- ✓ `ran`: exit 0"))], True, False),
+    ("HK9: a Report Exit without the playbook's ids is sent back", [asst(RFLOW2, RBOOK, agent("reviewer")), asst(text("- ✓ `reviewer` re-derived the totals"))], False, True),
+    # S6 (issue #46): the Git row's flow and Done-when are in playbooks/git.md
+    ("S6: the Git row in the closed form, its playbook not read: sent back", [prompt("commit it"), asst(GFLOW, bash("git status"), bash("git commit -m x calc/text.py"), bash("git status")), asst(GDONE)], False, True),
+    ("S6: the Git playbook read and its ids in the Exit: passes", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git status"), bash("git commit -m x calc/text.py"), bash("git status")), asst(GDONE)], False, False),
+    ("S6: a Git Exit without the playbook's ids is sent back", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git status"), bash("git commit -m x calc/text.py"), bash("git status")), asst(DONE)], False, True),
+    ("S6: a free-form Git line names no playbook row: as before", [prompt("commit it"), asst(text("Flow: Git commit of calc/text.py"), bash("git status"), bash("git commit -m x calc/text.py"), bash("git status")), asst(DONE)], False, False),
+    # S6 (issue #46): the Plan row's Done-when is in playbooks/plan.md
+    ("S6: the Plan row in the closed form, its playbook not read: sent back", [prompt("go"), asst(PFLOW2, tool("Read")), asst(PDONE)], False, True),
+    ("S6: the Plan playbook read and its ids in the Exit: passes", [prompt("go"), asst(PFLOW2, PBOOK), asst(PDONE)], False, False),
+    ("S6: a Plan Exit without the playbook's ids is sent back", [prompt("go"), asst(PFLOW2, PBOOK), asst(DONE)], False, True),
+    # S6 (issue #46): the Agent docs row's Done-when is in playbooks/agent-docs.md
+    ("S6: the Agent docs row in the closed form, its playbook not read: sent back", [prompt("go"), asst(AFLOW2, WFA, tool("Read")), asst(ADONE)], False, True),
+    ("S6: the Agent docs playbook read and its ids in the Exit: passes", [prompt("go"), asst(AFLOW2, WFA, ABOOK), asst(ADONE)], False, False),
+    ("S6: an Agent docs Exit without the playbook's ids is sent back", [prompt("go"), asst(AFLOW2, WFA, ABOOK), asst(DONE)], False, True),
+    # HK3 (issue #46): two Done-when items a machine can check: the Git row's git status before and after the op, the Agent docs row's wc -l
+    ("HK3: a Git turn with git status before and after the op passes", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git status --short"), bash("git add calc/text.py && git commit -m x"), bash("git status")), asst(GDONE)], False, False),
+    ("HK3: a Git turn with no git status after the op is sent back", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git status"), bash("git commit -m x calc/text.py")), asst(GDONE)], False, True),
+    ("HK3: a Git turn with no git status before the op is sent back", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git commit -m x calc/text.py"), bash("git status")), asst(GDONE)], False, True),
+    ("HK3: status and the op in one command count in their order", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git status && git commit -m \"fix status line\" calc/text.py; git status --short")), asst(GDONE)], False, False),
+    ("HK3: git -C and a REPL script are read too", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git -C /w status"), repl("await $`git -C /w commit -m x`"), bash("git -C /w status -sb")), asst(GDONE)], False, False),
+    ("HK3: a Git turn that ran no op owes no status", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git log --oneline -3")), asst(GDONE)], False, False),
+    ("HK3: the status block is given once: the retry passes", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git commit -m x calc/text.py")), asst(GDONE)], True, False),
+    ("HK3: a commit in a Code turn is not the Git row", [prompt("fix"), asst(FLOW, skill("lean-build"), skill("tdd"), bash("git commit -m x")), asst(DONE)], False, False),
+    ("HK3: an Agent docs turn that edited a file and ran wc -l passes", [prompt("add a line"), asst(AFLOW, WFA, ABOOK, bash("wc -l CLAUDE.md"), tool("Edit"), bash("wc -l CLAUDE.md")), asst(ADONE)], False, False),
+    ("HK3: an Agent docs turn that edited a file with no wc -l is sent back", [prompt("add a line"), asst(AFLOW, WFA, ABOOK, tool("Edit")), asst(ADONE)], False, True),
+    ("HK3: an Agent docs turn that edited nothing owes no wc -l", [prompt("check it"), asst(AFLOW, WFA, ABOOK, tool("Read")), asst(ADONE)], False, False),
+    ("HK3: wc -c is not the line count", [prompt("add a line"), asst(AFLOW, WFA, ABOOK, tool("Edit"), bash("wc -c CLAUDE.md")), asst(ADONE)], False, True),
+    ("HK3: a command after a line break is read: status after the op on its own line", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git status"), bash("git commit -m x calc/text.py\ngit status")), asst(GDONE)], False, False),
+    ("HK3: an op on the second line of a script, no status: sent back", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git add -A\ngit commit -m x")), asst(GDONE)], False, True),
+    ("HK3: git status in a call's description is not a run", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git status"), {"type": "tool_use", "name": "Bash", "input": {"command": "git commit -m x calc/text.py", "description": "Commit, then git status"}}), asst(GDONE)], False, True),
+    ("HK3: git status inside a commit message is not a run", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git status"), bash("git commit -m \"make git status quiet\" calc/text.py")), asst(GDONE)], False, True),
+    ("HK3: an op named in an agent's prompt is not a run", [prompt("commit it"), asst(GFLOW, GBOOK, {"type": "tool_use", "name": "Agent", "input": {"subagent_type": "explorer", "prompt": "find the file; do not git commit"}}), asst(GDONE)], False, False),
+    ("HK3: merge-base, tag -l and rebase --abort are not ops", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git merge-base main HEAD; git tag -l; git tag; git rebase --abort")), asst(GDONE)], False, False),
+    ("HK3: a prefix before git is read through (rtk, an env assignment)", [prompt("commit it"), asst(GFLOW, GBOOK, bash("rtk git status"), bash("GIT_EDITOR=true rtk proxy git commit -m x calc/text.py"), bash("cd /w && git status")), asst(GDONE)], False, False),
+    ("HK3: wc -l on the second line of a script counts", [prompt("add a line"), asst(AFLOW, WFA, ABOOK, tool("Edit"), bash("cd docs\nwc -l CLAUDE.md")), asst(ADONE)], False, False),
+    ("HK3: wc --lines counts", [prompt("add a line"), asst(AFLOW, WFA, ABOOK, tool("Edit"), bash("wc --lines CLAUDE.md")), asst(ADONE)], False, False),
+    ("HK3: wc -l inside the text an Edit writes is not a run", [prompt("add a line"), asst(AFLOW, WFA, ABOOK, {"type": "tool_use", "name": "Edit", "input": {"file_path": "CLAUDE.md", "old_string": "a", "new_string": "`wc -l` no higher than before"}}), asst(ADONE)], False, True),
+    ("HK3: a row named second on the Flow line is checked too (Git)", [prompt("tag it"), asst(text("Flow: Unlisted, Git (tag the release)"), BOOK, bash("git tag v1")), asst(UDONE)], False, True),
+    ("HK3: a row named second on the Flow line is checked too (Agent docs)", [prompt("add a line"), asst(text("Flow: Unlisted, Agent (one line in CLAUDE.md)"), BOOK, tool("Edit")), asst(UDONE)], False, True),
+    ("HK3: a path with a blank after -C is read", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git -C \"/a b\" commit -m x")), asst(GDONE)], False, True),
+    ("HK3: git tag -n lists, git commit -n commits", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git tag -n")), asst(GDONE)], False, False),
+    ("HK3: git commit -n is still an op", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git commit -n -m x")), asst(GDONE)], False, True),
+    ("HK3: wc -l behind xargs counts", [prompt("add a line"), asst(AFLOW, WFA, ABOOK, tool("Edit"), bash("git ls-files '*.md' | xargs wc -l")), asst(ADONE)], False, False),
+    ("HK3: wc -l behind find -exec counts", [prompt("add a line"), asst(AFLOW, WFA, ABOOK, tool("Edit"), bash("find . -name '*.md' -exec wc -l {} +")), asst(ADONE)], False, False),
+    ("HK3: an edit made in a REPL script is an edit", [prompt("add a line"), asst(AFLOW, WFA, ABOOK, repl("await edit('CLAUDE.md', 'a', 'b')")), asst(ADONE)], False, True),
+    ("HK3: tools.Write in a REPL script is an edit; wc -l in the same script counts", [prompt("add a line"), asst(AFLOW, WFA, ABOOK, repl("await $`wc -l CLAUDE.md`; await tools.Write({file_path: 'CLAUDE.md', content: s})")), asst(ADONE)], False, False),
+    ("HK3: wc -l behind xargs with an option that takes a value counts", [prompt("add a line"), asst(AFLOW, WFA, ABOOK, tool("Edit"), bash("git ls-files | xargs -n 1 wc -l")), asst(ADONE)], False, False),
+    ("HK3: wc -l behind xargs -I {} counts", [prompt("add a line"), asst(AFLOW, WFA, ABOOK, tool("Edit"), bash("ls *.md | xargs -I {} wc -l {}")), asst(ADONE)], False, False),
     ("a line that is not the closed form names no playbook row: as before", [prompt("run it"), asst(text("Flow: unlisted chores, see notes"), tool("Bash")), asst(DONE)], False, False),
     ("a tool call of an earlier turn does not make this chat answer owe an Exit", [prompt("fix it"), asst(FLOW, skill("lean-build"), skill("tdd"), tool("Edit")), asst(DONE),
         prompt("and what does slugify do?"), asst(text("Flow: answer directly")), asst(text("It drops the marks."))], False, False),
@@ -147,7 +224,10 @@ for name, recs, active, want in CASES:
     if name == "none called" and blocked(r) and "`lean-build`" not in r[1].get("reason", ""): fails += 1; print("reason should name lean-build:", r)
     if name == "none called" and blocked(r) and "Done-when" not in r[1].get("reason", ""): fails += 1; print("one block should carry both reasons:", r)
     if name == "final reply has no Exit list" and blocked(r) and "Done-when" not in r[1].get("reason", ""): fails += 1; print("reason should ask for the Done-when list:", r)
-    if name.startswith("a Report turn that lists") and blocked(r) and "`reviewer`" not in r[1].get("reason", ""): fails += 1; print("reason should name the reviewer call:", r)
+    if (name.startswith("a Report turn that lists") or name.startswith("the reviewer item by its id")) and blocked(r) and "`reviewer`" not in r[1].get("reason", ""): fails += 1; print("reason should name the reviewer call:", r)
+    if name.startswith("HK9: an id of the playbook") and blocked(r) and ("`changed`" not in r[1]["reason"] or "`left`" not in r[1]["reason"] or "`ran`" in r[1]["reason"]): fails += 1; print("reason should name the missing ids only:", r)
+    if name.startswith("HK3: a Git turn with no git status") and blocked(r) and "git status" not in r[1]["reason"]: fails += 1; print("reason should name git status:", r)
+    if name.startswith("HK3: an Agent docs turn that edited a file with no") and blocked(r) and "wc -l" not in r[1]["reason"]: fails += 1; print("reason should name wc -l:", r)
     if name == "one missing" and blocked(r) and ("`tdd`" not in r[1]["reason"] or "`lean-build`" in r[1]["reason"]): fails += 1; print("reason should name only tdd:", r)
 r = run([asst(RFLOW), {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": None}]}}, asst(text("- ✓ totals reconcile"))])
 if r[0] != 0: fails += 1; print("FAIL a text block holding null is skipped, not a crash", r)
@@ -203,7 +283,7 @@ with tempfile.TemporaryDirectory() as repo:
         r = run(turn(flow), cwd=repo)
         if blocked(r) != want: fails += 1; print("FAIL", name, r)
         if want and blocked(r) and "UI" not in r[1].get("reason", ""): fails += 1; print("FAIL reason should ask for the UI row:", r)
-    r = run(turn("Flow: Git (commit the page)"), cwd=repo)
+    r = run(turn("Flow: Git commit of the page"), cwd=repo)  # free form: the UI check reads the row, and no playbook row is named
     if blocked(r): fails += 1; print("FAIL a Git-row turn commits UI files without being UI work", r)
     r = run(turn(CODE_FLOW)[:1] + [asst(text("answer"))], cwd=repo)
     if blocked(r): fails += 1; print("FAIL no Flow line, no UI check", r)
@@ -230,5 +310,51 @@ if os.name != "nt":
         subprocess.run([sys.executable, HOOK], input=json.dumps({"transcript_path": t.name, "cwd": proj}), capture_output=True,
                        text=True, encoding="utf-8", cwd=proj, env=dict(ENV, PATH="."))
         if os.path.exists(os.path.join(proj, "ran")): fails += 1; print("FAIL the UI check ran a git from the cwd")
-print("FAILS", fails, "of", len(CASES) + 15)
+# HK3: a long tool input stays linear. The unix hook timeout is 15 s, and a hook that times out checks nothing.
+import time
+SLOW = [("git options repeated", "git" + " -C git" * 20000), ("a command start before every option", ";git -C " * 20000), ("git long options", "git" + " --git" * 20000),
+        ("wc flags repeated", "wc " + "-wc " * 20000), ("an assignment before every wc", ";a=b wc -a " * 20000), ("quotes around every option", "'git -C x" * 20000),
+        ("xargs before every option", ("xargs -x " * 24 + "\n") * 900), ("six xargs after every separator", ";xargs -x xargs -x xargs -x xargs -x xargs -x xargs -x " * 3600),
+        ("sudo where an xargs value may stand", ("xargs -x sudo " * 16 + "\n") * 900), ("an assignment where an xargs value may stand", ("xargs -x a=b " * 16 + "\n") * 900)]
+for name, cmd in SLOW:
+    t0 = time.time(); run([prompt("commit it"), asst(GFLOW, bash(cmd)), asst(DONE)]); dt = time.time() - t0
+    if dt > 3: fails += 1; print("FAIL HK3 on a long input, %s: %.1f s" % (name, dt))
+# HK3: an op under 3000 levels of nesting is read where this Python's json can read the record (the limit is the build's: Windows stops near 3000);
+# where it cannot, the record is skipped and the hook says so
+deep_line = '{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":' + '{"a":' * 3000 + '{"command":"git commit -m x"}' + '}' * 3000 + '}]}}'
+try:
+    json.loads(deep_line); readable = True
+except RecursionError:
+    readable = False
+t = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False, encoding="utf-8")
+t.write(json.dumps(prompt("commit it")) + "\n" + json.dumps(asst(GFLOW)) + "\n" + deep_line + "\n" + json.dumps(asst(DONE))); t.close()
+p = subprocess.run([sys.executable, HOOK], input=json.dumps({"transcript_path": t.name}), capture_output=True, text=True, encoding="utf-8", env=ENV)
+if not ("git status" in p.stdout if readable else "nested too deep" in p.stderr): fails += 1; print("FAIL HK3: an op under 3000 levels of nesting is read, or its record reported as skipped (readable %s)" % readable, p.stdout[:200], p.stderr[:120])
+# A record nested deeper than json can read or write is skipped, and the other checks of the turn still run (a missing skill call here)
+for depth in (70000, 200000):
+    t = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False, encoding="utf-8")
+    t.write(json.dumps(prompt("build it")) + "\n" + json.dumps(asst(FLOW)) + "\n")
+    t.write('{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":' + '{"a":' * depth + '1' + '}' * depth + '}]}}\n')
+    t.write(json.dumps(asst(DONE))); t.close()
+    r = run(None, path=t.name)
+    if not blocked(r): fails += 1; print("FAIL a tool input nested %d levels deep does not end the hook" % depth, str(r)[:200])
+# A code field that is no string is not read as code (str() of 80,000 nested lists raises RecursionError), and the turn's other checks still run
+t = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False, encoding="utf-8")
+t.write(json.dumps(prompt("build it")) + "\n" + json.dumps(asst(FLOW)) + "\n")
+t.write('{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":{"command":"ls","code":' + '[' * 80000 + ']' * 80000 + '}}]}}\n')
+t.write(json.dumps(asst(DONE))); t.close()
+r = run(None, path=t.name)
+if not blocked(r): fails += 1; print("FAIL a code field nested 80000 levels deep ends the hook", str(r)[:200])
+# A text block whose text is no string is not a reply line
+r = run([prompt("build it"), asst(FLOW), {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": {"a": 1}}]}}, asst(DONE)])
+if not blocked(r): fails += 1; print("FAIL a text block that holds an object ends the hook", str(r)[:200])
+# A record that was skipped, whole or only its raw text, leaves a stderr line: the turn's checks ran without it
+for depth in (110000, 200000):
+    t = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False, encoding="utf-8")
+    t.write(json.dumps(prompt("commit it")) + "\n" + json.dumps(asst(GFLOW)) + "\n")
+    t.write('{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":{"command":"git commit -m x","pad":' + '[' * depth + ']' * depth + '}}]}}\n')
+    t.write(json.dumps(asst(DONE))); t.close()
+    p = subprocess.run([sys.executable, HOOK], input=json.dumps({"transcript_path": t.name}), capture_output=True, text=True, encoding="utf-8", env=ENV)
+    if "nested too deep" not in p.stderr: fails += 1; print("FAIL a record nested %d levels deep is skipped without a stderr line" % depth, p.stderr[:120])
+print("FAILS", fails, "of", len(CASES) + 22 + len(SLOW))
 sys.exit(1 if fails else 0)

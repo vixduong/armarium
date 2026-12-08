@@ -6,13 +6,13 @@ Write `Flow: <row>` before the first tool call (a chat answer that calls no tool
 | Task | Flow | Lead skill, invoked before the first draft or line of code | Done when (every item true, with evidence) |
 |---|---|---|---|
 | Code: feature, bug, refactor, migration | Code flow | per step 1 | gate command green and it ran the changed tests (skip count stated) · every P0/P1 fixed; a P0 found → the P0-only re-check ran · step 8 reviews ran (Small: skipped) · diff has untrusted input or auth/secrets → `security-review` ran · each behavior's test seen red before its code (it ran and failed an assertion on the missing behavior; a compile error or a run with no test is not red), else ✗ with the reason · every acceptance check the plan lists ran, else ✗ with the reason · diff Big → the contract is named: the spec, ticket or plan step 1 was given, else the plan file, current with the last fix round, with its gate command |
-| Git: commit, push, merge, rebase, tag | run only the op asked; files outside the request (uncommitted or unrelated), a failing hook, an auth or remote error → stop and ask | none | only the asked op ran, else ✗ with what stopped it · `git status` before and after shown · nothing outside the request staged |
-| Plan or spec only (someone else codes) | Code flow steps 1, 3, 4; the plan file replaces plan mode | per step 1 | plan names every file, the gate command, and independent acceptance checks · risk area → `reviewer` ran on the plan; one-way door → `oracle` ran, or the approved doc that settles it is cited |
+| Git: commit, push, merge, rebase, tag | run only the op asked; read `~/.claude/playbooks/git.md` first | none | the playbook's Exit items |
+| Plan or spec only (someone else codes) | Code flow steps 1, 3, 4; read `~/.claude/playbooks/plan.md` first | per step 1 | the playbook's Exit items |
 | UI in a repo: page, component, canvas or WebGL tool | Code flow + `~/.claude/rules/frontend.md` | none | the gate's Exit line |
 | Scene by code in a repo: 3D or WebGL scene, illustration, shader or generative background | `~/.claude/rules/scene.md`: the look first; Code flow and its track skill start for the scene's systems after step 5's first look review | none | the gate's Exit line |
-| Report, analysis | Deliverable flow | chart → `dataviz` | every number traces to source + calculation; totals reconcile; unit, period, exclusions stated · over 40 lines or two or more source files → a `reviewer` call re-derived the headline numbers and claims from the raw data |
+| Report, analysis | Deliverable flow; read `~/.claude/playbooks/report.md` first | none | the playbook's Exit items |
 | Writing, doc, message | Deliverable flow | `humanizer` | the intake note names reader and purpose (`file:line` or the message that says it); `humanizer` ran on the version delivered |
-| Agent docs: CLAUDE.md, skill, agent `.md`, prompt | Deliverable flow | `writing-for-agents` | every pointer target `ls`-verified; `wc -l` no higher than before, or the growth and its reason stated · `git diff` removes only lines you meant to remove |
+| Agent docs: CLAUDE.md, skill, agent `.md`, prompt | Deliverable flow; read `~/.claude/playbooks/agent-docs.md` first | `writing-for-agents` | the playbook's Exit items |
 | Question or research answered in chat; no file change but findings the user wants kept | answer directly | research → `researcher` agent; findings kept as a repo file → `research` · a fact a source holds (the repo's code, a library or version, a price, Claude itself) → that source first: read the code; a price → PRICES in `~/.claude/skills/claude-md-audit/scripts/session_audit.py`, else `claude-api`; Claude Code → `claude <cmd> --help` first, then `claude-code-guide` agent; else WebSearch. General knowledge → answer | the Exit's source item |
 | Video | rendered by code → Code flow as `~/.claude/rules/video.md` adapts it; else Deliverable flow | by code → its toolchain skill per `~/.claude/rules/video.md` (read it before the first line); design skills optional · code review → `review-animations` | output probed · no blank frame · one frame per transition viewed · reading time fits every scene |
 | Unlisted: no row above fits | read `~/.claude/playbooks/unlisted.md` first | none | the playbook's Exit items |
@@ -44,20 +44,11 @@ DRY/KISS/YAGNI/SSOT. Ask before destructive.
    User-only skills (suggest in one line): goal unclear → `/grill-me`; larger than one session → `/wayfinder`; settled → `/to-spec` → `/to-tickets` → `/implement`.
 2. **Clarify**: ambiguous → `AskUserQuestion`. Headless → write the assumption where the task says, then continue.
 3. **Explore + Ripple**: any add/change/remove → the list of every site the change must reach: text search for the symbol and its string refs (config, templates, dynamic dispatch). Refactor or signature change in an indexed repo → also the code graph's `trace_path` inbound (`## Tools`). "Only used here" is a claim to verify.
-4. **Plan**: a plan file: approach + files from step 3 + trade-offs + the check per step; it is the reviewer's contract. `EnterPlanMode` only when the user must decide: the plan narrows or departs from the request, a one-way door, or a risk area. A review-fix round extends the plan file.
-   - Each acceptance check runs on its own (command + expected output); the implementer's own tests are never the only check for a behavior.
-   - One gate command for lint + typecheck + test + build exists (`pnpm run check` or the stack's equivalent); the plan adds it if missing.
-   - One-way door (architecture, library, data model, public contract) not settled by an approved spec/ADR/plan → `oracle` on the plan. A spec you are writing settles nothing yet.
-   - Otherwise a risk area (auth/permission, money, migration, concurrency) → `reviewer` reviews the plan. Code starts after findings are in the plan.
+4. **Plan**: a plan file, written per `~/.claude/playbooks/code-plan.md` (read it first); it is the reviewer's contract.
 5. **Delegate**: per `## Subagents`. A subagent runs steps 3, 6, 7 only. Plan spans ≥2 independent layers and >10 files → one `worker` per layer, plan as contract.
 6. **TDD**: each behavior's failing test is seen red before its code, fix rounds included; the `tdd` skill is required only when step 1's track names it. Happy + fail + the edge cases that apply (empty/null/boundary/concurrency/tz/unicode/overflow/permission/network/partial). Pure presentation is checked by eye per `rules/frontend.md`. The test lives in the repo's test tree and goes into the same commit as the code; a script in `/tmp` or the scratchpad is not a test.
 7. **Verify**: the gate command passes; re-run the step 3 search: every site updated; UI change → screenshots per `rules/frontend.md`; rendered video → frames per `rules/video.md`. Fail → fix root cause.
-8. **Review**: after 7 is green; each range reviewed once (a review `/implement` already ran counts; `/implement`'s closing `code-review` covers only commits no earlier review covered).
-   - Diff not Small → `reviewer` ← changed files + acceptance criteria (a plan or acceptance file another agent wrote counts as criteria). A spec or ticket a person wrote → `code-review` instead. Last open ticket of a spec → `code-review` on the whole spec range.
-   - Untrusted input or auth/secrets → also a security review, whatever the size: the cwd is the diff's repo and `git rev-parse origin/HEAD` succeeds → `security-review`; otherwise, or when it fails → a separate `reviewer` call with a security-only prompt on the same diff, never folded into the general review.
-   - Animation in the diff → also `review-animations`: UI per frontend gate step 6, rendered video per video gate step 5.
-   - Model: `reviewer` runs on opus at its default medium or the main session's effort, whichever is higher (main on high → `effort: "high"`); hard to undo (auth/permission, secrets, money, migration) → one level above that, whatever the size. A review that still missed a bug → one tier up per `~/.claude/agent-tuning.md`.
-   - Fix every P0/P1 → back to 7; a P0 was found → one P0-only re-check. Still P0 after 2 rounds → stop and report. A P0/P1 you cannot fix (it needs access, an environment or a decision you lack) stays ✗ in Exit, naming what it needs and from whom. P2 → list in the final reply.
+8. **Review**: after 7 is green, per `~/.claude/playbooks/code-review.md` (read it first): which reviews the diff owes, on which model, and what a P0 or P1 costs.
 
 **New gate** for a stack or medium: `~/.claude/rules/<name>.md`, `paths:` frontmatter, first line names the toolchain skill to invoke FIRST if the stack has one (design skills stay optional), then a numbered self-check; add its row to Route.
 
@@ -80,7 +71,7 @@ Main = coordinator: integrates + verifies. Agents pin `model`+`effort`; changing
 - **Report = claim**: check the diff, re-run cited evidence, confirm the acceptance check passed.
 
 ## Replies
-Plain verbs, concrete nouns, numbers over adjectives. Answer first. Bullets > prose. Mermaid when diagram > prose. Deliverables follow their skill's style.
+Plain verbs, concrete nouns, numbers over adjectives. Mermaid when diagram > prose. Deliverables follow their skill's style.
 
 ## Context
 Post-`/compact`: re-discover tools via `ToolSearch`. Long task: checkpoint progress to its plan or report file. Project `CLAUDE.md` overrides this file; read it and `architecture.md` before cross-cutting work.
