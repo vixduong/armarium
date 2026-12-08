@@ -175,8 +175,8 @@ if any(i > turn for i in flows):
             "the exception its reason." % "; ".join('"%s"' % b[:80] for b in bad))
     turn_flows = [ln for i in flows if i > turn for ln in events[i][1].splitlines() if ln.lstrip().startswith("Flow:")]
     if any(REPORT_ROW.search(ln) for ln in turn_flows) and ("agent", "reviewer") not in events[turn + 1:] and ("fed", "") not in events[turn + 1:]:  # once a turn
-        # the mark of each line that names the reviewer: an Exit item (a bullet or a table row), or any line whose first mark is ✗
-        marks = {m.group(1) for ln in final.splitlines() if re.search(r"\breviewer\b", ln) and not ln.lstrip().startswith("Flow:")
+        # the mark of each line that names the reviewer, or the item's id in playbooks/report.md: an Exit item (a bullet or a table row), or any line whose first mark is ✗
+        marks = {m.group(1) for ln in final.splitlines() if re.search(r"\b(?:reviewer|rederived)\b", ln) and not ln.lstrip().startswith("Flow:")
                  for m in [ITEM.match(ln) or re.match(r"\s*\|[^✓✗]*([✓✗])", ln) or re.match(r"[^✓✗]*(✗)", ln)] if m}
         # ✗: owed and not made. ✓ with no reviewer call in the whole session: "not needed" on a miscount (kit round c4: "34 lines, only 2 source files")
         # shortcut: a reply that leaves the reviewer item out passes; upgrade when a kit round shows that miss

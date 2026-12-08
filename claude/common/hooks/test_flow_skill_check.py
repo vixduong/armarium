@@ -27,7 +27,9 @@ FLOW = text("Flow: Code flow (feature track: `lean-build` + `tdd`; spec is the c
 DONE = text("- ✓ gate green: bin/check")  # a final reply with an Exit list
 def agent(n): return {"type": "tool_use", "name": "Agent", "input": {"subagent_type": n, "prompt": "x"}}
 def tool(n): return {"type": "tool_use", "name": n, "input": {}}
-RFLOW = text("Flow: Report (doanh thu quý 3 theo vùng)")
+RFLOW = text("Flow: Report on Q3 revenue by region")  # free form: it names the Report row for the reviewer check and, not being the closed form, no playbook row
+RFLOW2 = text("Flow: Report (doanh thu quý 3 theo vùng)")  # the closed form: the row whose Flow cell names playbooks/report.md
+RBOOK = {"type": "tool_use", "name": "Read", "input": {"file_path": "/home/u/.claude/playbooks/report.md"}}
 UFLOW = text("Flow: Unlisted (run the asked command)")  # the row whose Flow cell names playbooks/unlisted.md
 BOOK = {"type": "tool_use", "name": "Read", "input": {"file_path": "/home/u/.claude/playbooks/unlisted.md"}}
 COMPACT = {"type": "system", "subtype": "compact_boundary", "content": "Conversation compacted"}
@@ -67,6 +69,11 @@ CASES = [  # (name, records, active, expect_block)
     ("the playbook read in an earlier turn of the session: passes", [prompt("a"), asst(BOOK), prompt("run it"), asst(UFLOW, tool("Bash")), asst(DONE)], False, False),
     ("the only read is before the last compaction: sent back", [prompt("a"), asst(BOOK), COMPACT, prompt("run it"), asst(UFLOW, tool("Bash")), asst(DONE)], False, True),
     ("the playbook block is given once: the retry passes", [prompt("run it"), asst(UFLOW, tool("Bash")), asst(DONE)], True, False),
+    # S5b (issue #46): the Report row has a playbook, and its Exit names the reviewer item by the id `rederived`
+    ("the Report row in the closed form, its playbook not read: sent back", [asst(RFLOW2, agent("reviewer")), asst(text("- ✓ `reviewer` re-derived the totals"))], False, True),
+    ("the Report playbook read and the reviewer call made: passes", [asst(RFLOW2, RBOOK, agent("reviewer")), asst(text("- ✓ `traced`: data/q3.csv\n- ✓ `totals`: 3 regions add up\n- ✓ `rederived`: the call agreed with every total"))], False, False),
+    ("the reviewer item by its id, ✗ with no call: sent back to make it", [asst(RFLOW2, RBOOK), asst(text("- ✓ `traced`: data/q3.csv\n- ✓ `totals`: 3 regions add up\n- ✗ `rederived`: not called, 2 source files"))], False, True),
+    ("the reviewer item by its id, ✓ with no call in the session: blocked", [asst(RFLOW2, RBOOK), asst(text("- ✓ `traced`: data/q3.csv\n- ✓ `totals`: 3 regions add up\n- ✓ `rederived`: not needed, 34 lines, 2 sources"))], False, True),
     ("a line that is not the closed form names no playbook row: as before", [prompt("run it"), asst(text("Flow: unlisted chores, see notes"), tool("Bash")), asst(DONE)], False, False),
     ("a tool call of an earlier turn does not make this chat answer owe an Exit", [prompt("fix it"), asst(FLOW, skill("lean-build"), skill("tdd"), tool("Edit")), asst(DONE),
         prompt("and what does slugify do?"), asst(text("Flow: answer directly")), asst(text("It drops the marks."))], False, False),
@@ -147,7 +154,7 @@ for name, recs, active, want in CASES:
     if name == "none called" and blocked(r) and "`lean-build`" not in r[1].get("reason", ""): fails += 1; print("reason should name lean-build:", r)
     if name == "none called" and blocked(r) and "Done-when" not in r[1].get("reason", ""): fails += 1; print("one block should carry both reasons:", r)
     if name == "final reply has no Exit list" and blocked(r) and "Done-when" not in r[1].get("reason", ""): fails += 1; print("reason should ask for the Done-when list:", r)
-    if name.startswith("a Report turn that lists") and blocked(r) and "`reviewer`" not in r[1].get("reason", ""): fails += 1; print("reason should name the reviewer call:", r)
+    if (name.startswith("a Report turn that lists") or name.startswith("the reviewer item by its id")) and blocked(r) and "`reviewer`" not in r[1].get("reason", ""): fails += 1; print("reason should name the reviewer call:", r)
     if name == "one missing" and blocked(r) and ("`tdd`" not in r[1]["reason"] or "`lean-build`" in r[1]["reason"]): fails += 1; print("reason should name only tdd:", r)
 r = run([asst(RFLOW), {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": None}]}}, asst(text("- ✓ totals reconcile"))])
 if r[0] != 0: fails += 1; print("FAIL a text block holding null is skipped, not a crash", r)
