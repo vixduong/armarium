@@ -11,6 +11,7 @@
 # and indented sub-bullets) that names an exception blocks: CLAUDE.md Exit makes it ✗. A turn whose cwd repo changed
 # files the frontend gate's `paths:` cover (commits since the prompt, or dirty files touched since) needs `UI` on its Flow line.
 # A Report turn whose Exit lists the `reviewer` call as ✗ with no such Agent call in the turn is sent back once to make it.
+# A turn on a row with a playbook is sent back once when its Exit lacks a ✓ or ✗ line for an id of the playbook's Exit items (HK9).
 # A turn whose Flow line names a row with a playbook (route.py), with no read of that file since the last compaction, is sent back once to read it.
 # Self-test: python3 -I ~/.claude/hooks/test_flow_skill_check.py
 import json, os, re, subprocess, sys
@@ -187,10 +188,17 @@ if any(i > turn for i in flows):
             reasons.append(owed)
     books, compacted = route.playbooks(), max([i for i, (kind, _) in enumerate(events) if kind == "compact"], default=-1)
     # shortcut: only a Flow line in the closed form names its row here; a free-form line is not checked, upgrade when a kit round shows that miss
-    unread = sorted({books[r] for ln in turn_flows for r in route.ids(ln.split("Flow:", 1)[1], TABLE) if r in books} - {v for kind, v in events[compacted + 1:] if kind == "read"})
+    named = {books[r] for ln in turn_flows for r in route.ids(ln.split("Flow:", 1)[1], TABLE) if r in books}
+    unread = sorted(named - {v for kind, v in events[compacted + 1:] if kind == "read"})
     if unread:
         reasons.append("The Flow line names a row whose steps are in a playbook (%s, at the path its Route row gives), and that file has not been read "
             "since the last compaction: read it now and follow it." % ", ".join("`playbooks/%s`" % n for n in unread))
+    marked = [ln for ln in final.splitlines() if "✓" in ln or "✗" in ln]
+    for n in sorted(named):  # HK9: the Exit carries one marked line for each id of the playbook's Exit items, the id being the line's first word
+        missing = [i for i in route.exit_ids(n) if not any(re.match(r"[\s|>*_`✓✗\d.-]*%s(?![\w-])" % re.escape(i), ln, re.I) for ln in marked)]
+        if missing:
+            reasons.append("The Exit has no ✓ or ✗ line that opens with %s of `playbooks/%s`: one line per id of its Exit items, the id first, ✓ with its evidence or ✗ with the reason."
+                % (", ".join("`%s`" % i for i in missing), n))
     ui_flow = any(re.search(r"\bUI\b", ln) or re.match(r"\s*Flow:\s*`?Git\b", ln) for ln in turn_flows)  # a Git op commits UI files without building them
     since = events[turn][1] if turn >= 0 else None
     if not ui_flow and since and data.get("cwd") and not active:

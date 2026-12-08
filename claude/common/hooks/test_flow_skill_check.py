@@ -32,6 +32,7 @@ RFLOW2 = text("Flow: Report (doanh thu quý 3 theo vùng)")  # the closed form: 
 RBOOK = {"type": "tool_use", "name": "Read", "input": {"file_path": "/home/u/.claude/playbooks/report.md"}}
 UFLOW = text("Flow: Unlisted (run the asked command)")  # the row whose Flow cell names playbooks/unlisted.md
 BOOK = {"type": "tool_use", "name": "Read", "input": {"file_path": "/home/u/.claude/playbooks/unlisted.md"}}
+UDONE = text("- ✓ `ran`: python3 -c …, exit 0\n- ✓ `changed`: stats.txt\n- ✓ `left`: nothing")  # an Exit with the ids of playbooks/unlisted.md
 COMPACT = {"type": "system", "subtype": "compact_boundary", "content": "Conversation compacted"}
 
 def run(records, active=False, path=None, last=None, cwd=None):
@@ -64,9 +65,9 @@ CASES = [  # (name, records, active, expect_block)
     ("free text right after a separator is not the closed form: judged as before", [asst(text("Flow: Question; see notes")), asst(text("It drops the marks."))], False, True),
     # HK2 (issue #46): a row whose Flow cell names a playbook needs a read of that file since the last compaction
     ("a row with a playbook, the playbook not read: sent back", [prompt("run it"), asst(UFLOW, tool("Bash")), asst(DONE)], False, True),
-    ("the playbook read after the Flow line: passes", [prompt("run it"), asst(UFLOW, BOOK, tool("Bash")), asst(DONE)], False, False),
-    ("a shell call that names the playbook counts as the read", [prompt("run it"), asst(UFLOW, {"type": "tool_use", "name": "Bash", "input": {"command": "cat ~/.claude/playbooks/unlisted.md"}}), asst(DONE)], False, False),
-    ("the playbook read in an earlier turn of the session: passes", [prompt("a"), asst(BOOK), prompt("run it"), asst(UFLOW, tool("Bash")), asst(DONE)], False, False),
+    ("the playbook read after the Flow line: passes", [prompt("run it"), asst(UFLOW, BOOK, tool("Bash")), asst(UDONE)], False, False),
+    ("a shell call that names the playbook counts as the read", [prompt("run it"), asst(UFLOW, {"type": "tool_use", "name": "Bash", "input": {"command": "cat ~/.claude/playbooks/unlisted.md"}}), asst(UDONE)], False, False),
+    ("the playbook read in an earlier turn of the session: passes", [prompt("a"), asst(BOOK), prompt("run it"), asst(UFLOW, tool("Bash")), asst(UDONE)], False, False),
     ("the only read is before the last compaction: sent back", [prompt("a"), asst(BOOK), COMPACT, prompt("run it"), asst(UFLOW, tool("Bash")), asst(DONE)], False, True),
     ("the playbook block is given once: the retry passes", [prompt("run it"), asst(UFLOW, tool("Bash")), asst(DONE)], True, False),
     # S5b (issue #46): the Report row has a playbook, and its Exit names the reviewer item by the id `rederived`
@@ -74,6 +75,16 @@ CASES = [  # (name, records, active, expect_block)
     ("the Report playbook read and the reviewer call made: passes", [asst(RFLOW2, RBOOK, agent("reviewer")), asst(text("- ✓ `traced`: data/q3.csv\n- ✓ `totals`: 3 regions add up\n- ✓ `rederived`: the call agreed with every total"))], False, False),
     ("the reviewer item by its id, ✗ with no call: sent back to make it", [asst(RFLOW2, RBOOK), asst(text("- ✓ `traced`: data/q3.csv\n- ✓ `totals`: 3 regions add up\n- ✗ `rederived`: not called, 2 source files"))], False, True),
     ("the reviewer item by its id, ✓ with no call in the session: blocked", [asst(RFLOW2, RBOOK), asst(text("- ✓ `traced`: data/q3.csv\n- ✓ `totals`: 3 regions add up\n- ✓ `rederived`: not needed, 34 lines, 2 sources"))], False, True),
+    # HK9 (issue #46): the Exit holds one ✓ or ✗ line for each id of the row's playbook, the id being the line's first word
+    ("HK9: an id of the playbook with no line in the Exit: sent back", [prompt("run it"), asst(UFLOW, BOOK, tool("Bash")), asst(text("- ✓ `ran`: python3 -c …, exit 0"))], False, True),
+    ("HK9: an id named on a line with no mark is missing", [prompt("run it"), asst(UFLOW, BOOK, tool("Bash")), asst(text("- ✓ `ran`: exit 0\nchanged and left: nothing to say"))], False, True),
+    ("HK9: a longer word that holds an id is not the id", [prompt("run it"), asst(UFLOW, BOOK, tool("Bash")), asst(text("- ✓ `ran`: exit 0\n- ✓ unchanged files\n- ✓ `left`: nothing"))], False, True),
+    ("HK9: one line that holds three ids as words is one item", [prompt("run it"), asst(UFLOW, BOOK, tool("Bash")), asst(text("- ✓ `ran`: the command ran, nothing changed or left"))], False, True),
+    ("HK9: ids with no backticks, a ✗ among them: passes", [prompt("run it"), asst(UFLOW, BOOK, tool("Bash")), asst(text("- ✓ ran: exit 0\n- ✗ changed: stats.txt was not written\n- ✓ left: nothing"))], False, False),
+    ("HK9: an id in capitals or in bold counts", [prompt("run it"), asst(UFLOW, BOOK, tool("Bash")), asst(text("- ✓ Ran: exit 0\n- ✓ **changed**: stats.txt\n1. ✓ LEFT: nothing"))], False, False),
+    ("HK9: the Exit as a table, the id in the first cell: passes", [prompt("run it"), asst(UFLOW, BOOK, tool("Bash")), asst(text("| id | |\n|---|---|\n| `ran` | ✓ exit 0 |\n| `changed` | ✓ stats.txt |\n| `left` | ✓ nothing |"))], False, False),
+    ("HK9: the id block is given once: the retry passes", [prompt("run it"), asst(UFLOW, BOOK, tool("Bash")), asst(text("- ✓ `ran`: exit 0"))], True, False),
+    ("HK9: a Report Exit without the playbook's ids is sent back", [asst(RFLOW2, RBOOK, agent("reviewer")), asst(text("- ✓ `reviewer` re-derived the totals"))], False, True),
     ("a line that is not the closed form names no playbook row: as before", [prompt("run it"), asst(text("Flow: unlisted chores, see notes"), tool("Bash")), asst(DONE)], False, False),
     ("a tool call of an earlier turn does not make this chat answer owe an Exit", [prompt("fix it"), asst(FLOW, skill("lean-build"), skill("tdd"), tool("Edit")), asst(DONE),
         prompt("and what does slugify do?"), asst(text("Flow: answer directly")), asst(text("It drops the marks."))], False, False),
@@ -155,6 +166,7 @@ for name, recs, active, want in CASES:
     if name == "none called" and blocked(r) and "Done-when" not in r[1].get("reason", ""): fails += 1; print("one block should carry both reasons:", r)
     if name == "final reply has no Exit list" and blocked(r) and "Done-when" not in r[1].get("reason", ""): fails += 1; print("reason should ask for the Done-when list:", r)
     if (name.startswith("a Report turn that lists") or name.startswith("the reviewer item by its id")) and blocked(r) and "`reviewer`" not in r[1].get("reason", ""): fails += 1; print("reason should name the reviewer call:", r)
+    if name.startswith("HK9: an id of the playbook") and blocked(r) and ("`changed`" not in r[1]["reason"] or "`left`" not in r[1]["reason"] or "`ran`" in r[1]["reason"]): fails += 1; print("reason should name the missing ids only:", r)
     if name == "one missing" and blocked(r) and ("`tdd`" not in r[1]["reason"] or "`lean-build`" in r[1]["reason"]): fails += 1; print("reason should name only tdd:", r)
 r = run([asst(RFLOW), {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": None}]}}, asst(text("- ✓ totals reconcile"))])
 if r[0] != 0: fails += 1; print("FAIL a text block holding null is skipped, not a crash", r)

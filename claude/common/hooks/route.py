@@ -5,7 +5,8 @@ steps only), '' (anything else: the Git row). ids(rest, table): the row ids of a
 `Flow: Writing, Code (free text)`: ids as the table spells them, joined by , + · ; or |, then the end of the line, or
 ( : → or a spaced dash and free text. Any other line gives [], and the caller judges it by the old row names. A file that
 is missing or cannot be decoded gives {} and so []. playbooks(): {id: file name} for the rows whose Flow cell names a
-file under playbooks/ (`read `~/.claude/playbooks/unlisted.md` first`): the row's steps live in that file (issue #46)."""
+file under playbooks/ (`read `~/.claude/playbooks/unlisted.md` first`): the row's steps live in that file (issue #46).
+exit_ids(name): the ids of that playbook's Exit items, its bullets that open with `id`: (HK9)."""
 import os, re
 
 RULES = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "CLAUDE.md")  # repo and ~/.claude alike
@@ -34,6 +35,14 @@ def rows(path=RULES):
 
 def playbooks(path=RULES):
     return {i: m.group(1) for i, flow in _table(path) for m in [re.search(r"playbooks/([\w.-]+\.md)", flow)] if m}
+
+
+def exit_ids(name, path=RULES):
+    try:
+        with open(os.path.join(os.path.dirname(path), "playbooks", name), encoding="utf-8") as f:
+            return re.findall(r"^\s*[-*] `([a-z][a-z0-9-]*)`:", f.read(), re.M)
+    except (OSError, ValueError):
+        return []
 
 
 def ids(rest, table):

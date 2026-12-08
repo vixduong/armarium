@@ -3,6 +3,6 @@ Read after `Flow: Writing`, before the first draft. The steps are the Deliverabl
 
 **Lead skill**: `humanizer`.
 
-**Exit**, one line per id, ✓ with its evidence or ✗ with the reason:
+**Exit**, one line per id, the id first, ✓ with its evidence or ✗ with the reason:
 - `intake`: the intake note names reader and purpose (`file:line` or the message that says it)
 - `humanizer`: `humanizer` ran on the version delivered
