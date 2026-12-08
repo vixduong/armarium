@@ -40,7 +40,7 @@ UNIX_SETTINGS, WINDOWS_SETTINGS = "claude/unix/settings.example.json", "claude/w
 HOME_DOT = os.path.expanduser("~/.claude")
 PROJECT_FILES = {"CLAUDE.md", "AGENTS.md", "SKILL.md", "README.md", "GLOSSARY.md", "architecture.md"}  # live in other repos
 problems = []
-SIZE_CAPS = {"claude/common/CLAUDE.md": 16334, "pi/AGENTS.md": 16795}  # bytes after \r is removed; raise one in a diff that shows why
+SIZE_CAPS = {"claude/common/CLAUDE.md": 16159, "pi/AGENTS.md": 16622}  # bytes after \r is removed; raise one in a diff that shows why
 PLAYBOOK_CAP = 2000  # bytes of one file under claude/common/playbooks/, counted the same way: a playbook is read whole
 
 

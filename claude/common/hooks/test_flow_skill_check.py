@@ -34,7 +34,9 @@ UFLOW = text("Flow: Unlisted (run the asked command)")  # the row whose Flow cel
 BOOK = {"type": "tool_use", "name": "Read", "input": {"file_path": "/home/u/.claude/playbooks/unlisted.md"}}
 UDONE = text("- ✓ `ran`: python3 -c …, exit 0\n- ✓ `changed`: stats.txt\n- ✓ `left`: nothing")  # an Exit with the ids of playbooks/unlisted.md
 def bash(c): return {"type": "tool_use", "name": "Bash", "input": {"command": c}}
-GFLOW = text("Flow: Git (commit calc/text.py)")
+GFLOW = text("Flow: Git (commit calc/text.py)")  # the closed form: the row whose Flow cell names playbooks/git.md (S6)
+GBOOK = {"type": "tool_use", "name": "Read", "input": {"file_path": "/home/u/.claude/playbooks/git.md"}}
+GDONE = text("- ✓ `asked-op`: git commit, exit 0\n- ✓ `git-status`: shown before and after\n- ✓ `staged`: calc/text.py only")  # an Exit with the ids of playbooks/git.md
 AFLOW = text("Flow: Agent docs (`writing-for-agents`)")
 WFA = skill("writing-for-agents")
 COMPACT = {"type": "system", "subtype": "compact_boundary", "content": "Conversation compacted"}
@@ -89,34 +91,39 @@ CASES = [  # (name, records, active, expect_block)
     ("HK9: the Exit as a table, the id in the first cell: passes", [prompt("run it"), asst(UFLOW, BOOK, tool("Bash")), asst(text("| id | |\n|---|---|\n| `ran` | ✓ exit 0 |\n| `changed` | ✓ stats.txt |\n| `left` | ✓ nothing |"))], False, False),
     ("HK9: the id block is given once: the retry passes", [prompt("run it"), asst(UFLOW, BOOK, tool("Bash")), asst(text("- ✓ `ran`: exit 0"))], True, False),
     ("HK9: a Report Exit without the playbook's ids is sent back", [asst(RFLOW2, RBOOK, agent("reviewer")), asst(text("- ✓ `reviewer` re-derived the totals"))], False, True),
+    # S6 (issue #46): the Git row's flow and Done-when are in playbooks/git.md
+    ("S6: the Git row in the closed form, its playbook not read: sent back", [prompt("commit it"), asst(GFLOW, bash("git status"), bash("git commit -m x calc/text.py"), bash("git status")), asst(GDONE)], False, True),
+    ("S6: the Git playbook read and its ids in the Exit: passes", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git status"), bash("git commit -m x calc/text.py"), bash("git status")), asst(GDONE)], False, False),
+    ("S6: a Git Exit without the playbook's ids is sent back", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git status"), bash("git commit -m x calc/text.py"), bash("git status")), asst(DONE)], False, True),
+    ("S6: a free-form Git line names no playbook row: as before", [prompt("commit it"), asst(text("Flow: Git commit of calc/text.py"), bash("git status"), bash("git commit -m x calc/text.py"), bash("git status")), asst(DONE)], False, False),
     # HK3 (issue #46): two Done-when items a machine can check: the Git row's git status before and after the op, the Agent docs row's wc -l
-    ("HK3: a Git turn with git status before and after the op passes", [prompt("commit it"), asst(GFLOW, bash("git status --short"), bash("git add calc/text.py && git commit -m x"), bash("git status")), asst(DONE)], False, False),
-    ("HK3: a Git turn with no git status after the op is sent back", [prompt("commit it"), asst(GFLOW, bash("git status"), bash("git commit -m x calc/text.py")), asst(DONE)], False, True),
-    ("HK3: a Git turn with no git status before the op is sent back", [prompt("commit it"), asst(GFLOW, bash("git commit -m x calc/text.py"), bash("git status")), asst(DONE)], False, True),
-    ("HK3: status and the op in one command count in their order", [prompt("commit it"), asst(GFLOW, bash("git status && git commit -m \"fix status line\" calc/text.py; git status --short")), asst(DONE)], False, False),
-    ("HK3: git -C and a REPL script are read too", [prompt("commit it"), asst(GFLOW, bash("git -C /w status"), repl("await $`git -C /w commit -m x`"), bash("git -C /w status -sb")), asst(DONE)], False, False),
-    ("HK3: a Git turn that ran no op owes no status", [prompt("commit it"), asst(GFLOW, bash("git log --oneline -3")), asst(DONE)], False, False),
-    ("HK3: the status block is given once: the retry passes", [prompt("commit it"), asst(GFLOW, bash("git commit -m x calc/text.py")), asst(DONE)], True, False),
+    ("HK3: a Git turn with git status before and after the op passes", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git status --short"), bash("git add calc/text.py && git commit -m x"), bash("git status")), asst(GDONE)], False, False),
+    ("HK3: a Git turn with no git status after the op is sent back", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git status"), bash("git commit -m x calc/text.py")), asst(GDONE)], False, True),
+    ("HK3: a Git turn with no git status before the op is sent back", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git commit -m x calc/text.py"), bash("git status")), asst(GDONE)], False, True),
+    ("HK3: status and the op in one command count in their order", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git status && git commit -m \"fix status line\" calc/text.py; git status --short")), asst(GDONE)], False, False),
+    ("HK3: git -C and a REPL script are read too", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git -C /w status"), repl("await $`git -C /w commit -m x`"), bash("git -C /w status -sb")), asst(GDONE)], False, False),
+    ("HK3: a Git turn that ran no op owes no status", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git log --oneline -3")), asst(GDONE)], False, False),
+    ("HK3: the status block is given once: the retry passes", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git commit -m x calc/text.py")), asst(GDONE)], True, False),
     ("HK3: a commit in a Code turn is not the Git row", [prompt("fix"), asst(FLOW, skill("lean-build"), skill("tdd"), bash("git commit -m x")), asst(DONE)], False, False),
     ("HK3: an Agent docs turn that edited a file and ran wc -l passes", [prompt("add a line"), asst(AFLOW, WFA, bash("wc -l CLAUDE.md"), tool("Edit"), bash("wc -l CLAUDE.md")), asst(DONE)], False, False),
     ("HK3: an Agent docs turn that edited a file with no wc -l is sent back", [prompt("add a line"), asst(AFLOW, WFA, tool("Edit")), asst(DONE)], False, True),
     ("HK3: an Agent docs turn that edited nothing owes no wc -l", [prompt("check it"), asst(AFLOW, WFA, tool("Read")), asst(DONE)], False, False),
     ("HK3: wc -c is not the line count", [prompt("add a line"), asst(AFLOW, WFA, tool("Edit"), bash("wc -c CLAUDE.md")), asst(DONE)], False, True),
-    ("HK3: a command after a line break is read: status after the op on its own line", [prompt("commit it"), asst(GFLOW, bash("git status"), bash("git commit -m x calc/text.py\ngit status")), asst(DONE)], False, False),
-    ("HK3: an op on the second line of a script, no status: sent back", [prompt("commit it"), asst(GFLOW, bash("git add -A\ngit commit -m x")), asst(DONE)], False, True),
-    ("HK3: git status in a call's description is not a run", [prompt("commit it"), asst(GFLOW, bash("git status"), {"type": "tool_use", "name": "Bash", "input": {"command": "git commit -m x calc/text.py", "description": "Commit, then git status"}}), asst(DONE)], False, True),
-    ("HK3: git status inside a commit message is not a run", [prompt("commit it"), asst(GFLOW, bash("git status"), bash("git commit -m \"make git status quiet\" calc/text.py")), asst(DONE)], False, True),
-    ("HK3: an op named in an agent's prompt is not a run", [prompt("commit it"), asst(GFLOW, {"type": "tool_use", "name": "Agent", "input": {"subagent_type": "explorer", "prompt": "find the file; do not git commit"}}), asst(DONE)], False, False),
-    ("HK3: merge-base, tag -l and rebase --abort are not ops", [prompt("commit it"), asst(GFLOW, bash("git merge-base main HEAD; git tag -l; git tag; git rebase --abort")), asst(DONE)], False, False),
-    ("HK3: a prefix before git is read through (rtk, an env assignment)", [prompt("commit it"), asst(GFLOW, bash("rtk git status"), bash("GIT_EDITOR=true rtk proxy git commit -m x calc/text.py"), bash("cd /w && git status")), asst(DONE)], False, False),
+    ("HK3: a command after a line break is read: status after the op on its own line", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git status"), bash("git commit -m x calc/text.py\ngit status")), asst(GDONE)], False, False),
+    ("HK3: an op on the second line of a script, no status: sent back", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git add -A\ngit commit -m x")), asst(GDONE)], False, True),
+    ("HK3: git status in a call's description is not a run", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git status"), {"type": "tool_use", "name": "Bash", "input": {"command": "git commit -m x calc/text.py", "description": "Commit, then git status"}}), asst(GDONE)], False, True),
+    ("HK3: git status inside a commit message is not a run", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git status"), bash("git commit -m \"make git status quiet\" calc/text.py")), asst(GDONE)], False, True),
+    ("HK3: an op named in an agent's prompt is not a run", [prompt("commit it"), asst(GFLOW, GBOOK, {"type": "tool_use", "name": "Agent", "input": {"subagent_type": "explorer", "prompt": "find the file; do not git commit"}}), asst(GDONE)], False, False),
+    ("HK3: merge-base, tag -l and rebase --abort are not ops", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git merge-base main HEAD; git tag -l; git tag; git rebase --abort")), asst(GDONE)], False, False),
+    ("HK3: a prefix before git is read through (rtk, an env assignment)", [prompt("commit it"), asst(GFLOW, GBOOK, bash("rtk git status"), bash("GIT_EDITOR=true rtk proxy git commit -m x calc/text.py"), bash("cd /w && git status")), asst(GDONE)], False, False),
     ("HK3: wc -l on the second line of a script counts", [prompt("add a line"), asst(AFLOW, WFA, tool("Edit"), bash("cd docs\nwc -l CLAUDE.md")), asst(DONE)], False, False),
     ("HK3: wc --lines counts", [prompt("add a line"), asst(AFLOW, WFA, tool("Edit"), bash("wc --lines CLAUDE.md")), asst(DONE)], False, False),
     ("HK3: wc -l inside the text an Edit writes is not a run", [prompt("add a line"), asst(AFLOW, WFA, {"type": "tool_use", "name": "Edit", "input": {"file_path": "CLAUDE.md", "old_string": "a", "new_string": "`wc -l` no higher than before"}}), asst(DONE)], False, True),
     ("HK3: a row named second on the Flow line is checked too (Git)", [prompt("tag it"), asst(text("Flow: Unlisted, Git (tag the release)"), BOOK, bash("git tag v1")), asst(UDONE)], False, True),
     ("HK3: a row named second on the Flow line is checked too (Agent docs)", [prompt("add a line"), asst(text("Flow: Unlisted, Agent (one line in CLAUDE.md)"), BOOK, tool("Edit")), asst(UDONE)], False, True),
-    ("HK3: a path with a blank after -C is read", [prompt("commit it"), asst(GFLOW, bash("git -C \"/a b\" commit -m x")), asst(DONE)], False, True),
-    ("HK3: git tag -n lists, git commit -n commits", [prompt("commit it"), asst(GFLOW, bash("git tag -n")), asst(DONE)], False, False),
-    ("HK3: git commit -n is still an op", [prompt("commit it"), asst(GFLOW, bash("git commit -n -m x")), asst(DONE)], False, True),
+    ("HK3: a path with a blank after -C is read", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git -C \"/a b\" commit -m x")), asst(GDONE)], False, True),
+    ("HK3: git tag -n lists, git commit -n commits", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git tag -n")), asst(GDONE)], False, False),
+    ("HK3: git commit -n is still an op", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git commit -n -m x")), asst(GDONE)], False, True),
     ("HK3: wc -l behind xargs counts", [prompt("add a line"), asst(AFLOW, WFA, tool("Edit"), bash("git ls-files '*.md' | xargs wc -l")), asst(DONE)], False, False),
     ("HK3: wc -l behind find -exec counts", [prompt("add a line"), asst(AFLOW, WFA, tool("Edit"), bash("find . -name '*.md' -exec wc -l {} +")), asst(DONE)], False, False),
     ("HK3: an edit made in a REPL script is an edit", [prompt("add a line"), asst(AFLOW, WFA, repl("await edit('CLAUDE.md', 'a', 'b')")), asst(DONE)], False, True),
@@ -262,7 +269,7 @@ with tempfile.TemporaryDirectory() as repo:
         r = run(turn(flow), cwd=repo)
         if blocked(r) != want: fails += 1; print("FAIL", name, r)
         if want and blocked(r) and "UI" not in r[1].get("reason", ""): fails += 1; print("FAIL reason should ask for the UI row:", r)
-    r = run(turn("Flow: Git (commit the page)"), cwd=repo)
+    r = run(turn("Flow: Git commit of the page"), cwd=repo)  # free form: the UI check reads the row, and no playbook row is named
     if blocked(r): fails += 1; print("FAIL a Git-row turn commits UI files without being UI work", r)
     r = run(turn(CODE_FLOW)[:1] + [asst(text("answer"))], cwd=repo)
     if blocked(r): fails += 1; print("FAIL no Flow line, no UI check", r)
