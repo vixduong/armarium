@@ -47,10 +47,10 @@
     "fewer-permission-prompts": "user-invocable-only",
     "simplify": "user-invocable-only",
     "init": "user-invocable-only",
-    "prototype": "user-invocable-only",
-    "domain-modeling": "user-invocable-only",
-    "rex": "user-invocable-only",
-    "pr": "user-invocable-only"
+    "prototype": "name-only",
+    "domain-modeling": "name-only",
+    "rex": "name-only",
+    "pr": "name-only"
   },
   "syncClaudeAiSkills": false,
   "hooks": {
