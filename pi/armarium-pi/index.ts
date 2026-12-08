@@ -107,6 +107,8 @@ export default function (pi: ExtensionAPI) {
 	let flowSeen = false;
 	let attempts = 0; // assistant messages that called tools with no Flow line yet
 	let needsExit = false; // a Flow line other than `answer directly` was written
+	let chatFlow = false; // the chat row's Flow line was written: it owes the Exit only when the run called a tool (issue #41, K1)
+	let toolSeen = false;
 	let exitAsked = false;
 	let lastText = ""; // text of the latest assistant message: the final reply when the run settles
 	let approvedHere: string | undefined; // the tool call this copy got a yes for
@@ -117,7 +119,7 @@ export default function (pi: ExtensionAPI) {
 		register(ctx);
 		const o = event.systemPromptOptions;
 		if (event.messageType === "user") {
-			flowSeen = needsExit = exitAsked = false;
+			flowSeen = needsExit = exitAsked = chatFlow = toolSeen = false;
 			attempts = 0;
 		}
 		// Same reach as a global ~/.pi/agent/AGENTS.md: off under --no-context-files, and pi-subagents children
@@ -177,13 +179,15 @@ export default function (pi: ExtensionAPI) {
 		const flows = lastText.split("\n").filter((l) => FLOW_LINE.test(l));
 		if (flows.length) flowSeen = true;
 		else if (!flowSeen && parts.some((c) => c.type === "toolCall")) attempts++;
-		if (flows.some((l) => !/answer directly|answered in chat/i.test(l))) needsExit = true; // the chat row, by its flow or its Route name
+		if (parts.some((c) => c.type === "toolCall")) toolSeen = true;
+		if (flows.some((l) => !(/answer directly|answered in chat/i.test(l) || /Flow\s*:\s*[`*]*Question[`*]*(?:\s*(?:$|[(:→])|\s+[—–-])/.test(l)))) needsExit = true; // the chat row, by its flow, its Route name or its id
+		else if (flows.length) chatFlow = true;
 	});
 
-	// AGENTS.md Exit: every final reply except a chat answer lists the row's Done-when items, each ✓ or ✗.
+	// AGENTS.md Exit: every final reply except a chat answer that called no tool lists the row's Done-when items, each ✓ or ✗.
 	// One reminder per user prompt, so a model that cannot comply still settles (Claude Code: flow-skill-check, stop_hook_active).
 	pi.on("agent_before_settle", (event) => {
-		if (!gated || !needsExit || exitAsked || event.outcome !== "completed") return;
+		if (!gated || !(needsExit || (chatFlow && toolSeen)) || exitAsked || event.outcome !== "completed") return;
 		if (lastText.split("\n").some((l) => /[✓✗]/.test(l) && !FLOW_LINE.test(l))) return;
 		exitAsked = true;
 		if (event.entries.some((e) => (e as { customType?: string }).customType === "armarium-exit")) return; // another copy asked
@@ -200,7 +204,7 @@ export default function (pi: ExtensionAPI) {
 				block: true,
 				reason:
 					"armarium-pi: write a plain line starting `Flow:` (pi/AGENTS.md Route) in your reply text, not in thinking, " +
-					"then call tools. A chat answer that calls tools writes `Flow: answer directly`.",
+					"then call tools. A chat answer that calls tools writes `Flow: answer directly` and ends with the Exit.",
 			};
 		}
 		const input = event.input as { command?: unknown; commands?: unknown; code?: unknown; path?: unknown };

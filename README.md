@@ -19,7 +19,7 @@ Hooks enforce the rules a model tends to skip. `agent-no-downgrade`, `flow-skill
 
 ```
 claude/common/    shared by every OS: CLAUDE.md, CODING_STANDARDS.md, agent-tuning.md,
-                  agents/, hooks/, rules/, skills/
+                  agents/, hooks/, playbooks/, rules/, skills/
 claude/unix/      macOS and Linux: bash hooks, status line, settings.example.json
 claude/windows/   Python ports of those hooks, status line, installer
 pi/               the same rule set for the pi coding agent, as a pi package
