@@ -16,11 +16,13 @@
 # Also step 8's security branch: a security-only reviewer prompt while `git rev-parse origin/HEAD` resolves in cwd, cwd has work the skill can read and no
 # `security-review` call → block once, so the agent runs the skill instead of asserting origin/HEAD is missing.
 # A non-Small code diff whose turn names only prose rows (Agent docs, Writing, Report, ...) also needs the Code row, reviewed
-# or not: a generator or script inside a docs task gets no plan or red test otherwise.
+# or not: a generator or script inside a docs task gets no plan or red test otherwise. A Flow line may also open with row
+# ids, the first word of each Route row (`Flow: Writing, Code`); route.py reads the rows and their kind from CLAUDE.md (issue #41, K2).
 # Self-test: python3 -I ~/.claude/hooks/test_reviewer_gate.py
 import functools, json, os, re, subprocess, sys
 from datetime import datetime
 from path_only import which
+import route
 
 DOCS = (".md", ".markdown", ".txt", ".rst")
 LOGS = (".log", ".jsonl")  # untracked and not written by the turn: data
@@ -156,7 +158,7 @@ try:
                     for ln in b.get("text", "").splitlines():
                         if ln.lstrip().startswith("Flow:"):
                             flow = True
-                            rows.append(ln.split("Flow:", 1)[1].strip().lower())
+                            rows.append(ln.split("Flow:", 1)[1].strip())
                 if b.get("type") != "tool_use":
                     continue
                 name, inp = b.get("name"), b.get("input") or {}
@@ -209,7 +211,11 @@ try:
             pass
     if reviewed and not after_edit and in_transcript and all_seen:
         reviewed = False  # the review ran before every edit there is: it reviewed a plan, not this diff
-    prose_only = bool(rows) and all(r.startswith(PROSE_ROWS) and not CODE_ROW.search(r) for r in rows)
+    table = route.rows()
+    def prose(r):  # a Flow line that names prose rows only, by the old row names or by row ids
+        kinds = [table[i] for i in route.ids(r, table)]
+        return (r.lower().startswith(PROSE_ROWS) or (bool(kinds) and all(k in ("prose", "chat") for k in kinds))) and not CODE_ROW.search(r.lower()) and "code" not in kinds
+    prose_only = bool(rows) and all(prose(r) for r in rows)
     if flow and since is not None and (not reviewed or prose_only) and (sum(per_file.values()) > 80 or len(per_file) > 2):  # about to block: git starts only now
         for path in [p for p in in_transcript if inside(roots, p)][:8]:
             if restored(path, since):

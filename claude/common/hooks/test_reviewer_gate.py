@@ -1,5 +1,5 @@
 """Self-test for reviewer-gate: python3 -I ~/.claude/hooks/test_reviewer_gate.py"""
-import json, os, subprocess, sys, tempfile
+import json, os, shutil, subprocess, sys, tempfile
 from datetime import datetime, timezone
 os.environ.pop("GIT_INDEX_FILE", None)  # a path-limited `git commit` exports it to its pre-commit hook; the temp repos here need their own index
 os.environ.pop("CLAUDE_PROJECT_DIR", None)  # set under Claude Code: the hook would also scan that repo; a case passes project= instead
@@ -75,6 +75,28 @@ r = run([asst(text("Flow: Plan or spec only"), write("/r/spec.md", 900)), asst(t
 if blocked(r): fails += 1; print("FAIL prose row, markdown only: %s" % (r,))
 r = run([asst(DOCFLOW, write("/r/convert.py", 40)), asst(text("done"))])
 if blocked(r): fails += 1; print("FAIL prose row, small code: %s" % (r,))
+# issue #41, K2: a Flow line may open with row ids, the first word of each Route row (`Flow: Writing, Code`); route.py reads them from CLAUDE.md's table.
+r = run([asst(text("Flow: Plan"), write("/r/convert.py", 250)), asst(agent("reviewer")), asst(text("done"))])
+if not blocked(r) or "Code" not in r[1].get("reason", ""): fails += 1; print("FAIL a prose row by its id + big code needs the Code row: %s" % (r,))
+r = run([asst(text("Flow: Writing, Code (`tdd`)"), write("/r/convert.py", 250)), asst(agent("reviewer")), asst(text("done"))])
+if blocked(r): fails += 1; print("FAIL a prose id and the Code id on one Flow line: %s" % (r,))
+r = run([asst(text("Flow: Writing, code samples for the post"), write("/r/convert.py", 250)), asst(agent("reviewer")), asst(text("done"))])
+if not blocked(r): fails += 1; print("FAIL a row word in lower case after the ids is free text: %s" % (r,))
+r = run([asst(text("Flow: Git, Writing"), write("/r/convert.py", 250)), asst(agent("reviewer")), asst(text("done"))])
+if blocked(r): fails += 1; print("FAIL the Git row is no prose row: %s" % (r,))
+# ids only in the closed form: each id as the table spells it, then the end of the line or ( : → or a dash. Any other line is judged by the old row names.
+r = run([asst(text("Flow: Plan the migration, then surgical-patch"), write("/r/convert.py", 250)), asst(agent("reviewer")), asst(text("done"))])
+if blocked(r): fails += 1; print("FAIL a free-form line that opens with an id word is judged as before (no prose row named): %s" % (r,))
+r = run([asst(text("Flow: Agent docs + UI"), write("/r/convert.py", 250)), asst(agent("reviewer")), asst(text("done"))])
+if not blocked(r): fails += 1; print("FAIL a free-form prose line with an id word later is judged as before (prose only): %s" % (r,))
+with tempfile.TemporaryDirectory() as tree:  # a CLAUDE.md the hook cannot decode: no rows, the old names still judge, and the hook does not crash
+    os.makedirs(os.path.join(tree, "hooks"))
+    for name in ("reviewer-gate", "route.py", "path_only.py"): shutil.copy(os.path.join(os.path.dirname(HOOK), name), os.path.join(tree, "hooks", name))
+    open(os.path.join(tree, "CLAUDE.md"), "wb").write(b"| Plan \xff | x | y | z |\n")
+    real, HOOK = HOOK, os.path.join(tree, "hooks", "reviewer-gate")
+    r = run([asst(DOCFLOW, write("/r/convert.py", 250)), asst(agent("reviewer")), asst(text("done"))])
+    HOOK = real
+    if not blocked(r): fails += 1; print("FAIL an undecodable CLAUDE.md leaves the old row names in charge: %s" % (r,))
 
 # Writes the transcript cannot see (REPL write()/edit(), subagents, Bash) are counted from git: files changed since the turn's prompt.
 def git(repo, *a): subprocess.run(["git", "-C", repo, *a], capture_output=True, check=True)

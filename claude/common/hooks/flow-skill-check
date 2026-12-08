@@ -3,7 +3,8 @@
 # a `Skill` call or a reply listing it as ✗ (CLAUDE.md Exit). A `/skill` command the user typed to start
 # that task counts as the call. Only names that exist under ~/.claude/skills are checked, minus user-only skills
 # (disable-model-invocation: true), which the model cannot call. A `Flow: answer directly` line needs no Exit
-# while its turn calls no tool (issue #41, K1); with a tool call it is a Flow line like any other.
+# while its turn calls no tool (issue #41, K1); with a tool call it is a Flow line like any other. The chat row is also
+# named by its id, the first word of its Route row (`Flow: Question`; route.py, issue #41, K2).
 # Only Flow lines after the last user message are checked. Blocks once; stop_hook_active lets the retry through,
 # but for the Report row's reviewer call, which may block one retry (never after its own feedback).
 # A turn with a Flow line must also end on a reply holding a ✓ or ✗ line: the Exit's Done-when list. A ✓ item (its line
@@ -13,6 +14,7 @@
 # Self-test: python3 -I ~/.claude/hooks/test_flow_skill_check.py
 import json, os, re, subprocess, sys
 from path_only import which
+import route
 
 SKILLS = os.path.expanduser("~/.claude/skills")
 CALL_IN_CODE = re.compile(r"""skill\s*:\s*['"]([\w:.-]+)['"]""")
@@ -123,12 +125,14 @@ except Exception as e:  # a Stop hook never fails the turn; the stderr line tell
 turn = max([i for i, (kind, _) in enumerate(events) if kind == "prompt"], default=-1)
 final_i = max([i for i, (kind, _) in enumerate(events) if kind == "text"], default=-1)  # the final reply
 tools_in_turn = any(kind == "tool" for kind, _ in events[turn + 1:])
+TABLE = route.rows()
 flows, last_flow = [], {}  # event index of every Flow line; name -> index of the last Flow line naming it
 for i, (kind, value) in enumerate(events):
     if kind != "text":
         continue
     for ln in value.splitlines():
-        chat = ln.lstrip().startswith("Flow:") and ln.split("Flow:", 1)[1].strip().lower().startswith("answer directly")
+        rest = ln.split("Flow:", 1)[1].strip() if ln.lstrip().startswith("Flow:") else ""
+        chat = rest.lower().startswith("answer directly") or [TABLE[i] for i in route.ids(rest, TABLE)] == ["chat"]
         if ln.lstrip().startswith("Flow:") and (not chat or (i > turn and tools_in_turn)):  # the chat row needs no Exit while its turn calls no tool
             flows.append(i)
             for n in NAME.findall(ln):

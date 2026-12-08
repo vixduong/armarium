@@ -180,7 +180,7 @@ export default function (pi: ExtensionAPI) {
 		if (flows.length) flowSeen = true;
 		else if (!flowSeen && parts.some((c) => c.type === "toolCall")) attempts++;
 		if (parts.some((c) => c.type === "toolCall")) toolSeen = true;
-		if (flows.some((l) => !/answer directly|answered in chat/i.test(l))) needsExit = true; // the chat row, by its flow or its Route name
+		if (flows.some((l) => !(/answer directly|answered in chat/i.test(l) || /Flow\s*:\s*[`*]*Question[`*]*(?:\s*(?:$|[(:→])|\s+[—–-])/.test(l)))) needsExit = true; // the chat row, by its flow, its Route name or its id
 		else if (flows.length) chatFlow = true;
 	});
 

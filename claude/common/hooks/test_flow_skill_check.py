@@ -52,6 +52,11 @@ CASES = [  # (name, records, active, expect_block)
     ("answer-directly with a tool call and an Exit passes", [asst(text("Flow: answer directly"), tool("Read")), asst(text("slugify drops the marks.\n- ✓ source: calc/text.py:3"))], False, False),
     ("the chat row by its Route name owes the Exit", [asst(text("Flow: Question answered in chat"), tool("Read")), asst(text("slugify drops the marks."))], False, True),
     ("no Flow line, a tool call, no Exit: not judged", [asst(tool("Read")), asst(text("slugify drops the marks."))], False, False),
+    # issue #41, K2: the chat row by its id (the first word of its Route row) is the same row as its Flow text
+    ("the chat row by its id, no tool call, needs no Exit", [asst(text("Flow: Question")), asst(text("It drops the marks."))], False, False),
+    ("the chat row by its id with a tool call owes the Exit", [asst(text("Flow: Question"), tool("Read")), asst(text("It drops the marks."))], False, True),
+    ("a second row id beside the chat row owes the Exit", [asst(text("Flow: Question, Writing")), asst(text("It drops the marks."))], False, True),
+    ("free text right after a separator is not the closed form: judged as before", [asst(text("Flow: Question; see notes")), asst(text("It drops the marks."))], False, True),
     ("a tool call of an earlier turn does not make this chat answer owe an Exit", [prompt("fix it"), asst(FLOW, skill("lean-build"), skill("tdd"), tool("Edit")), asst(DONE),
         prompt("and what does slugify do?"), asst(text("Flow: answer directly")), asst(text("It drops the marks."))], False, False),
     ("user-only skill needs no Skill call", [asst(text("Flow: Plan or spec only → `wayfinder`")), asst(DONE)], False, False),
