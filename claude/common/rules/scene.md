@@ -15,4 +15,6 @@ The user gives a reference video, link or web page → suggest `/video-ref <link
 6. **Motion** — for every element that moves (wind, walk, water, weather) view a strip of 5 frames 0.2 s apart; motion that is linear, rigid or in step across elements is a finding. `review-animations` covers the page's controls; the scene's motion is judged here.
 7. **Budget last** — measure frame time on the target device after the look review passes; cut detail from the reviewer's P2 items first.
 
+**Exit** — the Scene row's Done-when: the reference pack's paths and the target look named · the hero still and the reference viewed in one call, every named element judged · the look-only `reviewer` call saw both: its P1s fixed, P2s listed · a frame strip viewed for each moving element.
+
 Starting points for step 4: foliage cards https://douges.dev/blog/threejs-trees-1 · painterly pass https://blog.maximeheckel.com/posts/on-crafting-painterly-shaders/ · clouds https://blog.maximeheckel.com/posts/real-time-cloudscapes-with-volumetric-raymarching/ · a photoreal look from code alone https://github.com/0xDarkMatter/claude-mods/blob/main/skills/threejs-ops/references/render-pipeline.md
