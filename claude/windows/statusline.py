@@ -76,9 +76,10 @@ def main():
     ctx_seg = None
     if has(get(cw, "used_percentage")):
         up = get(cw, "used_percentage")
-        ctx_seg = dim("ctx") + " " + paint(pct_color(up), fixed(up, 1) + "%")
-        if has(get(cw, "context_window_size")):
-            ctx_seg += " " + dim("of") + " " + paint(36, kfmt(get(cw, "context_window_size")))
+        # % is of the auto-compact window (how close compaction is); tokens are of the model's full window
+        ctx_seg = dim("ctx") + " " + paint(pct_color(up), fixed(up, 0) + "%")
+        if has(get(cw, "context_window_size")) and has(get(cw, "total_input_tokens")):
+            ctx_seg += DOT + paint(36, kfmt(get(cw, "total_input_tokens")) + "/" + kfmt(get(cw, "context_window_size")))
 
     # A fresh session reports 0 for tokens and cost: hide them until there is something to show
     def tok(label, v, hide_zero):
