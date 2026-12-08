@@ -71,7 +71,7 @@ Main = coordinator: integrates + verifies. Agents pin `model`+`effort`; changing
 - **Report = claim**: check the diff, re-run cited evidence, confirm the acceptance check passed.
 
 ## Replies
-Plain verbs, concrete nouns, numbers over adjectives. Answer first. Bullets > prose. Mermaid when diagram > prose. Deliverables follow their skill's style.
+Plain verbs, concrete nouns, numbers over adjectives. Mermaid when diagram > prose. Deliverables follow their skill's style.
 
 ## Context
 Post-`/compact`: re-discover tools via `ToolSearch`. Long task: checkpoint progress to its plan or report file. Project `CLAUDE.md` overrides this file; read it and `architecture.md` before cross-cutting work.
