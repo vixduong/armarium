@@ -43,7 +43,6 @@
     "steward": "user-invocable-only",
     "run": "user-invocable-only",
     "plugin-authoring": "user-invocable-only",
-    "workflow-authoring": "user-invocable-only",
     "keybindings-help": "user-invocable-only",
     "fewer-permission-prompts": "user-invocable-only",
     "simplify": "user-invocable-only",
