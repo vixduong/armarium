@@ -33,6 +33,9 @@ RBOOK = {"type": "tool_use", "name": "Read", "input": {"file_path": "/home/u/.cl
 UFLOW = text("Flow: Unlisted (run the asked command)")  # the row whose Flow cell names playbooks/unlisted.md
 BOOK = {"type": "tool_use", "name": "Read", "input": {"file_path": "/home/u/.claude/playbooks/unlisted.md"}}
 UDONE = text("- ✓ `ran`: python3 -c …, exit 0\n- ✓ `changed`: stats.txt\n- ✓ `left`: nothing")  # an Exit with the ids of playbooks/unlisted.md
+PFLOW2 = text('Flow: Plan (rate limiter for the API)')  # the closed form: the row whose Flow cell names playbooks/plan.md (S6)
+PBOOK = {"type": "tool_use", "name": "Read", "input": {"file_path": "/home/u/.claude/playbooks/plan.md"}}
+PDONE = text('- ✓ `plan-names`: 4 files, `make check`, 3 acceptance checks\n- ✓ `plan-reviewed`: not a risk area and no one-way door')  # an Exit with the ids of playbooks/plan.md
 def bash(c): return {"type": "tool_use", "name": "Bash", "input": {"command": c}}
 GFLOW = text("Flow: Git (commit calc/text.py)")  # the closed form: the row whose Flow cell names playbooks/git.md (S6)
 GBOOK = {"type": "tool_use", "name": "Read", "input": {"file_path": "/home/u/.claude/playbooks/git.md"}}
@@ -96,6 +99,10 @@ CASES = [  # (name, records, active, expect_block)
     ("S6: the Git playbook read and its ids in the Exit: passes", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git status"), bash("git commit -m x calc/text.py"), bash("git status")), asst(GDONE)], False, False),
     ("S6: a Git Exit without the playbook's ids is sent back", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git status"), bash("git commit -m x calc/text.py"), bash("git status")), asst(DONE)], False, True),
     ("S6: a free-form Git line names no playbook row: as before", [prompt("commit it"), asst(text("Flow: Git commit of calc/text.py"), bash("git status"), bash("git commit -m x calc/text.py"), bash("git status")), asst(DONE)], False, False),
+    # S6 (issue #46): the Plan row's Done-when is in playbooks/plan.md
+    ("S6: the Plan row in the closed form, its playbook not read: sent back", [prompt("go"), asst(PFLOW2, tool("Read")), asst(PDONE)], False, True),
+    ("S6: the Plan playbook read and its ids in the Exit: passes", [prompt("go"), asst(PFLOW2, PBOOK), asst(PDONE)], False, False),
+    ("S6: a Plan Exit without the playbook's ids is sent back", [prompt("go"), asst(PFLOW2, PBOOK), asst(DONE)], False, True),
     # HK3 (issue #46): two Done-when items a machine can check: the Git row's git status before and after the op, the Agent docs row's wc -l
     ("HK3: a Git turn with git status before and after the op passes", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git status --short"), bash("git add calc/text.py && git commit -m x"), bash("git status")), asst(GDONE)], False, False),
     ("HK3: a Git turn with no git status after the op is sent back", [prompt("commit it"), asst(GFLOW, GBOOK, bash("git status"), bash("git commit -m x calc/text.py")), asst(GDONE)], False, True),
