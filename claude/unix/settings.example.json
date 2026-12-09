@@ -23,7 +23,7 @@
   "outputStyle": "Concise",
   "skillOverrides": {
     "caveman-review": "off",
-    "codebase-design": "off",
+    "codebase-design": "name-only",
     "security-audit": "off",
     "verify-and-stop": "off",
     "ask-matt": "off",
