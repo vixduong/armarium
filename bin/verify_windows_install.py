@@ -41,6 +41,14 @@ check("CLAUDE.md: no ~/.local/bin path", "~/.local/bin/codebase-memory-mcp" not 
 check("CLAUDE.md: Two shells line", "**Two shells**" in md)
 check("CLAUDE.md: RTK covers PowerShell", "Bash and PowerShell run as `rtk" in md)
 
+# nothing left behind: install.ps1 only copies, so a file cut from the repo stays in ~/.claude until someone deletes it
+# shortcut: flat folders that only the repo fills; add hooks/ once nothing else writes there
+for d in ("agents", "playbooks", "rules"):
+    shipped = {f for root in ("common", "windows") if os.path.isdir(os.path.join(REPO, "claude", root, d))
+               for f in os.listdir(os.path.join(REPO, "claude", root, d))}
+    extra = sorted(set(os.listdir(os.path.join(DOT, d))) - shipped) if os.path.isdir(os.path.join(DOT, d)) else []
+    check("%s: only files the repo ships%s" % (d, " (extra: %s)" % ", ".join(extra) if extra else ""), not extra)
+
 # armarium-links leaves a copy install alone (it acts only when CLAUDE.md is a symlink)
 if not os.path.islink(os.path.join(DOT, "CLAUDE.md")):
     # no -I, as settings call it: -I drops the script's folder from sys.path, so its path_only import fails
