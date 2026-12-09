@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Reach check: bin/skill-reach [--settings FILE...] [--roots DIR...]. Read-only; exit 1 when a hidden skill is called, 2 on bad settings or a given path that is missing.
+A settings file hides a skill with skillOverrides "off" or "user-invocable-only" ("name-only" keeps it callable). A caller that
+still calls it breaks silently. Prints one line per call site, "file:line  skill  value  settings" (the settings files that hide it joined by a comma),
+sorted by path then line number, for each call-shaped mention in a .md file under the roots: the Skill tool named with the skill
+("the Skill tool with "x""), the word invoke or call (any form listed: invoke, invokes, invoked, call, calls, called) before the skill in backticks,
+/x as a command, or "skill: x". A bare mention is not a call. The skill's own files are not callers: its directory (<name>/... directly under a root,
+or under a skills directory) and agents/<name>.md. A symlink leading out of a root is not followed. Only regular files up to 2 MB are read;
+lines split on the newline character only; control characters in printed paths and names are escaped as backslash, u and 4 hex digits.
+Defaults (each skipped when missing): the repo's two settings.example.json plus ~/.claude/settings.json; the repo's claude/ tree, ~/.claude/skills, agents, plugins/cache, and ~/.agents/skills (where the ~/.claude/skills links lead).
+Self-test: python3 -I bin/test_skill_reach.py"""
+import argparse, json, os, re, stat, sys
+
+HIDDEN = ("off", "user-invocable-only")
+MAX_BYTES = 2 * 1024 * 1024
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HOME = os.path.join(os.path.expanduser("~"), ".claude")
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+
+
+def esc(s):
+    return CONTROL.sub(lambda m: "\\u%04x" % ord(m.group()), s)
+
+
+def fail(msg):
+    print("skill-reach: " + esc(msg))
+    return 2
+
+
+def call_shape(name):
+    n = re.escape(name)  # [^\n]{0,300} keeps a long line from costing quadratic time
+    return re.compile(r"(?i:Skill tool)[^\n]{0,300}[\"'`]%s[\"'`]|(?i:\b(?:invokes?|invoked|calls?|called)\b)[^\n]{0,300}`%s`"
+                      r"|(?<![\w/.~-])/%s(?![\w/-]|\.\w)|(?i:\bskill):\s*[\"'`]?%s(?![\w-])" % (n, n, n, n))
+
+
+def md_files(root):
+    top = os.path.realpath(root) + os.sep
+    for d, _, names in os.walk(root):  # followlinks is off: a linked directory is not entered
+        for n in names:
+            p = os.path.join(d, n)
+            if n.endswith(".md") and os.path.realpath(p).startswith(top):  # a linked file must stay inside the root too
+                try:
+                    st = os.stat(p)
+                except OSError:
+                    continue
+                if stat.S_ISREG(st.st_mode) and st.st_size <= MAX_BYTES:  # a FIFO would block open()
+                    yield p
+
+
+def is_own(root, p, name):
+    parts = [os.path.basename(os.path.normpath(root))] + os.path.relpath(p, root).split(os.sep)
+    return (len(parts) > 2 and parts[1] == name or parts[-2:] == ["agents", name + ".md"]
+            or any(parts[i] == "skills" and parts[i + 1] == name for i in range(len(parts) - 2)))
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(description="List calls of skills that settings hide.")
+    ap.add_argument("--settings", nargs="+")
+    ap.add_argument("--roots", nargs="+")
+    a = ap.parse_args(argv)
+    settings = a.settings or [s for s in (os.path.join(REPO, "claude", "unix", "settings.example.json"),
+                                           os.path.join(REPO, "claude", "windows", "settings.example.json"),
+                                           os.path.join(HOME, "settings.json")) if os.path.isfile(s)]
+    roots = a.roots or [r for r in (os.path.join(REPO, "claude"), os.path.join(HOME, "skills"), os.path.join(HOME, "agents"),
+                                    os.path.join(HOME, "plugins", "cache"), os.path.join(os.path.expanduser("~"), ".agents", "skills"))
+                        if os.path.isdir(r)]
+    hidden = []  # (skill, value, settings file, call-shape)
+    for s in settings:
+        try:
+            with open(s, encoding="utf-8") as f:
+                overrides = json.load(f).get("skillOverrides", {})
+            if not isinstance(overrides, dict):
+                raise ValueError("skillOverrides is not an object")
+        except (OSError, ValueError, AttributeError, RecursionError) as e:  # AttributeError: top level is not an object
+            return fail("%s: %s" % (s, e))
+        hidden += [(k, v, s, call_shape(k)) for k, v in overrides.items() if v in HIDDEN]
+    for r in a.roots or []:
+        if not os.path.isdir(r):
+            return fail("%s: not a directory" % r)
+    found = {}  # (file, line, skill, value) -> settings files
+    for root in roots:
+        for p in md_files(root):
+            try:
+                with open(p, encoding="utf-8", errors="replace", newline="") as f:  # newline="": a lone CR is not a line break
+                    lines = f.read().split("\n")
+            except OSError:
+                continue
+            for name, value, s, rx in hidden:
+                if not is_own(root, p, name):
+                    for i, l in enumerate(lines, 1):
+                        if rx.search(l):
+                            found.setdefault((p, i, name, value), []).append(s)
+    for (p, i, name, value), ss in sorted(found.items()):
+        print("%s:%d  %s  %s  %s" % (esc(p), i, esc(name), value, esc(",".join(ss))))
+    return 1 if found else 0
+
+
+sys.exit(main(sys.argv[1:]))
