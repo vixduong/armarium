@@ -348,6 +348,11 @@ if not blocked(r): fails += 1; print("FAIL a code field nested 80000 levels deep
 # A text block whose text is no string is not a reply line
 r = run([prompt("build it"), asst(FLOW), {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": {"a": 1}}]}}, asst(DONE)])
 if not blocked(r): fails += 1; print("FAIL a text block that holds an object ends the hook", str(r)[:200])
+# A line that is JSON but no object (a list, a string, a number, null) is skipped, and the turn's other checks still run
+t = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False, encoding="utf-8")
+t.write(json.dumps(prompt("build it")) + "\n" + json.dumps(asst(FLOW)) + '\n[1, 2]\n"x"\n3\nnull\n' + json.dumps(asst(DONE))); t.close()
+r = run(None, path=t.name)
+if not blocked(r): fails += 1; print("FAIL a JSON line that is no object ends the hook", str(r)[:200])
 # A record that was skipped, whole or only its raw text, leaves a stderr line: the turn's checks ran without it
 for depth in (110000, 200000):
     t = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False, encoding="utf-8")
@@ -356,5 +361,5 @@ for depth in (110000, 200000):
     t.write(json.dumps(asst(DONE))); t.close()
     p = subprocess.run([sys.executable, HOOK], input=json.dumps({"transcript_path": t.name}), capture_output=True, text=True, encoding="utf-8", env=ENV)
     if "nested too deep" not in p.stderr: fails += 1; print("FAIL a record nested %d levels deep is skipped without a stderr line" % depth, p.stderr[:120])
-print("FAILS", fails, "of", len(CASES) + 22 + len(SLOW))
+print("FAILS", fails, "of", len(CASES) + 23 + len(SLOW))
 sys.exit(1 if fails else 0)

@@ -297,5 +297,8 @@ if os.name != "nt":
             if os.path.exists(os.path.join(proj, "ran")): fails += 1; print("FAIL %s ran a git from the cwd" % name)
 p = subprocess.run([sys.executable, HOOK], input=json.dumps({"transcript_path": "/no/such/file.jsonl"}), capture_output=True, text=True, encoding="utf-8")
 if p.returncode != 0 or "reviewer-gate" not in p.stderr: fails += 1; print("FAIL a skipped check should leave a stderr line: %s %s" % (p.returncode, p.stderr[:80]))
+# A line that is JSON but no object (a list, a string, a number, null) is skipped, and the turn's edits are still counted
+r = run([asst(FLOW, write("/r/index.html", 250)), [1, 2], "x", 3, None, asst(text("done"))])
+if not blocked(r): fails += 1; print("FAIL a JSON line that is no object ends the hook", str(r)[:200])
 print("ok" if not fails else "%d failed" % fails)
 sys.exit(1 if fails else 0)

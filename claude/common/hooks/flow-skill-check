@@ -129,7 +129,7 @@ try:
             except RecursionError:
                 deep = True
                 continue
-            if r.get("isSidechain"):
+            if not isinstance(r, dict) or r.get("isSidechain"):  # a line that is JSON but no object is skipped like a malformed one
                 continue
             content = (r.get("message") or {}).get("content")
             if r.get("type") == "assistant" and isinstance(content, list):
