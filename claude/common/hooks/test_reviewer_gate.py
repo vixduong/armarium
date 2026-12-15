@@ -362,6 +362,16 @@ for label, recs in (("an update with no patch", wrote("t1", "/r/big.py", 500)), 
 w = wrote("t9", "/r/big.py", 500, 6)  # a result that arrives after the next prompt belongs to no Write of the new turn
 r = run([w[0], prompt("next"), w[1], asst(FLOW, write("/r/index.html", 250))] + DONE)
 if not blocked(r) or "250 lines" not in r[1].get("reason", ""): fails += 1; print("FAIL #60 a late result leaves the new turn's count alone: %s" % (r,))
+a, b2 = wrote("t1", "/r/a.py", 500, 2), wrote("t2", "/r/b.py", 500, 2)  # one patch cannot say which of two results it belongs to
+both = dict(a[1], message={"role": "user", "content": a[1]["message"]["content"] + b2[1]["message"]["content"]})
+r = run([a[0], b2[0], both] + DONE)
+if not blocked(r) or "1000 lines" not in r[1].get("reason", ""): fails += 1; print("FAIL #60 an entry with two results keeps both whole counts: %s" % (r,))
+bad = wrote("t1", "/r/big.py", 500, 6); bad[1]["toolUseResult"]["structuredPatch"] = [{"lines": 5}, "x", {"lines": None}]
+r = run(bad + DONE)
+if not blocked(r) or "500 lines" not in r[1].get("reason", ""): fails += 1; print("FAIL #60 a patch the hook cannot read counts the whole content: %s" % (r,))
+r = run([asst(FLOW, dict(edit("/r/a.js", 60, 60), id="e1")), {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "e1", "content": "ok"}]},
+         "toolUseResult": {"type": "update", "structuredPatch": [{"lines": ["+x"]}]}}] + DONE)
+if not blocked(r) or "120 lines" not in r[1].get("reason", ""): fails += 1; print("FAIL #60 an Edit keeps its own count whatever its result holds: %s" % (r,))
 with tempfile.TemporaryDirectory() as base:  # a second repo's Write is added up after the loop: the patch counts there too
     repo, other = os.path.join(base, "a"), os.path.join(base, "b")
     for d in (repo, other): os.makedirs(d); git(d, "init", "-q")
