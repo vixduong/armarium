@@ -2,8 +2,8 @@
 # PreToolUse Agent gate: a per-call `model` may raise an agent's tier, never lower it, except the drops that
 # agent-tuning.md lists in its "Drop when" column. Agents whose default model is unknown (no frontmatter
 # file, `inherit`) pass. Reason: a review handed to a cheap model shows up only as the bug it missed.
-# It also holds a `reviewer` call at the calling session's effort when that session runs on opus or fable above medium
-# (CLAUDE.md, ## Subagents, Reviewer effort). A transcript or an effort value it cannot read lets the call through.
+# It also holds a `reviewer` or `oracle` call at the calling session's effort when that session runs on opus or fable
+# above medium (CLAUDE.md, ## Subagents, Effort). A transcript or an effort value it cannot read lets the call through.
 # Self-test: python3 -I ~/.claude/hooks/test_agent_no_downgrade.py
 import json, os, re, sys
 
@@ -76,15 +76,15 @@ if asked is not None and default is not None and RANK[asked] < RANK[default] and
     )
     sys.exit(2)
 
-if agent == "reviewer":  # after the model check, so a transcript this cannot read never hides a model drop
+if agent in ("reviewer", "oracle"):  # after the model check, so a transcript this cannot read never hides a model drop
     who = caller(data.get("transcript_path"))
     m = re.search(r"^effort:\s*(\S+)", head, re.M)
     have = level(inp.get("effort") or (m.group(1) if m else None))  # a call with no effort runs at the frontmatter's
     if who and who[0] in ("opus", "fable") and who[1] in EFFORT and have in EFFORT \
             and EFFORT.index(who[1]) > max(EFFORT.index("medium"), EFFORT.index(have)):
         sys.stderr.write(
-            "BLOCKED: this session runs on %s at effort %s and `reviewer` would run at %s. "
-            "Pass `effort: \"%s\"` (CLAUDE.md, ## Subagents, Reviewer effort).\n" % (who[0], who[1], have, who[1])
+            "BLOCKED: this session runs on %s at effort %s and `%s` would run at %s. "
+            "Pass `effort: \"%s\"` (CLAUDE.md, ## Subagents, Effort).\n" % (who[0], who[1], agent, have, who[1])
         )
         sys.exit(2)
 sys.exit(0)
