@@ -9,9 +9,8 @@ $bak  = Join-Path $dest ("backups\armarium-" + (Get-Date -Format 'yyyyMMdd-HHmms
 # CLAUDE.md lines that assume macOS/zsh; each must match once, or the repo text has drifted
 $patch = @(
   @('~/.local/bin/codebase-memory-mcp cli', 'codebase-memory-mcp cli'),
-  @('- **Shell is zsh**: `$cmd` holding "pnpm ci" does not word-split (exit 127); call each command directly or use the repo script.',
-    '- **Two shells**: the Bash tool is Git Bash (use `C:/...` paths); the PowerShell tool is pwsh 7 (use `;` or `&&`, not `&`). Write each command in the syntax of the tool you call.'),
-  @('- **RTK**: Bash runs as', '- **RTK**: Bash and PowerShell run as')
+  @('- **RTK**: Bash runs as',  # {NL}: the file's own line ending
+    '- **Two shells**: the Bash tool is Git Bash (use `C:/...` paths); the PowerShell tool is pwsh 7 (use `;` or `&&`, not `&`). Write each command in the syntax of the tool you call.{NL}- **RTK**: Bash and PowerShell run as')
 )
 
 $files = foreach ($root in 'common', 'windows') {
@@ -28,9 +27,10 @@ $files = $files | Group-Object Rel | ForEach-Object { $_.Group[-1] }
 function Get-Wanted($f) {
   if ($f.Rel -ne 'CLAUDE.md') { return , [IO.File]::ReadAllBytes($f.Src) }
   $t = [IO.File]::ReadAllText($f.Src)
+  $nl = if ($t.Contains("`r`n")) { "`r`n" } else { "`n" }
   foreach ($p in $patch) {
     if (-not $t.Contains($p[0])) { throw "CLAUDE.md patch target not found: $($p[0])" }
-    $t = $t.Replace($p[0], $p[1])
+    $t = $t.Replace($p[0], $p[1].Replace('{NL}', $nl))
   }
   , (New-Object Text.UTF8Encoding $false).GetBytes($t)
 }
