@@ -191,6 +191,29 @@ check('severity counts from a subagent final message', data['agents'][1][2].get(
 p = subprocess.run([sys.executable, '-I', SCRIPT, two, '--turns', '--exits'], capture_output=True, text=True, encoding='utf-8')
 check('--turns prints a row per prompt', p.returncode == 0 and '1.59' in p.stdout and 'commit' in p.stdout, p.stdout[-400:] + p.stderr[-200:])
 check('--exits prints the Exit lists', '✓ gate green' in p.stdout, p.stdout[-300:])
+
+# A third transcript: one compaction. The files read before it, its summary, and what the next 20 tool calls read again.
+three = os.path.join(d, 'three.jsonl')
+rows = [
+    prompt('long task', '10:00:00'),
+    calls('k1', 'Read', {'file_path': '/repo/a.py'}, '10:00:10', cr=1000),
+    calls('k2', 'Read', {'file_path': '/repo/b.py'}, '10:00:20', cr=1000),
+    at({'type': 'system', 'subtype': 'compact_boundary', 'compactMetadata': {'trigger': 'auto', 'preTokens': 370000, 'postTokens': 50000}}, '10:02:00'),
+    {'type': 'user', 'isCompactSummary': True, 'message': {'content': 'S' * 1234}},
+    calls('k3', 'Read', {'file_path': '\\Repo\\a.py'}, '10:02:10', cr=1000),  # the same file, as Windows spells it
+    calls('k3', 'Read', {'file_path': '/repo/a.py'}, '10:02:10', cr=1000),  # a nested call is written twice: one call
+    calls('k4', 'Read', {'file_path': '/repo/c.py'}, '10:02:20', cr=1000),  # a first read is not a re-read
+] + [calls('p%d' % i, 'Poll', {}, '10:03:00', cr=1000) for i in range(18)] + [
+    calls('k5', 'Read', {'file_path': '/repo/b.py'}, '10:04:00', cr=1000),  # call 21 after the boundary: outside the window
+]
+open(three, 'w').write('\n'.join(json.dumps(r) for r in rows) + '\n')
+p = subprocess.run([sys.executable, '-I', SCRIPT, three, '--json'], capture_output=True, text=True, encoding='utf-8')
+comp = json.loads(p.stdout)['main'].get('compactions') if p.returncode == 0 else p.stderr[-200:]
+check('a compaction: its tokens, summary size and the files read again in the next 20 tool calls',
+      comp == [{'at': '10:02', 'trigger': 'auto', 'pre': 370000, 'post': 50000, 'summary_chars': 1234, 'calls': 20, 'reread': 1}], comp)
+check('no compaction: an empty list', data['main'].get('compactions') == [], data['main'].get('compactions'))
+p = subprocess.run([sys.executable, '-I', SCRIPT, three], capture_output=True, text=True, encoding='utf-8')
+check('text run prints the compaction row', 'read again 1 of 20' in p.stdout, p.stdout[-300:])
 p = subprocess.run([sys.executable, '-I', SCRIPT, two], capture_output=True, text=True, encoding='utf-8')
 check('default text: distinct hook blocks, bands, no Exit lists', 'hook blocks: 1' in p.stdout and '400-600k' in p.stdout and '✓ gate green' not in p.stdout, p.stdout[-400:])
 check('default text: no cold cache write lines', 'cold cache write' not in p.stdout, p.stdout[-400:])

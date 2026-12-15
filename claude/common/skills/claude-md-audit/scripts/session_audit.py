@@ -9,7 +9,8 @@ Reads <id>.jsonl plus <id>/subagents/*.jsonl (+ .meta.json). Prints:
     repl_folds (Code Mode calls, id 'repl_', whose result holds a context-mode fold pointer), repl_denials (such Read calls
     context-mode denied)
   main thread: Flow lines, Skill calls, Agent calls (type, model override, description),
-    instruction files loaded (CLAUDE.md, memory) with size, hook system messages
+    instruction files loaded (CLAUDE.md, memory) with size, hook system messages, and each compaction: tokens before and
+    after, summary characters, and how many of the next 20 tool calls Read a file that a Read before the boundary named
   hook blocks (real and distinct), permission denials, context-mode folds, tool errors, resumes
   main by context band, and the findings (P0-P3, HIGH/MEDIUM/LOW) each agent's final message labels
   --turns: per prompt, its cost, context range, Poll-only requests, whether a Flow line came before the first tool call,
@@ -197,6 +198,9 @@ def usage(path):
             'span': f'{(first or "")[11:16]}-{(last or "")[11:16]}'}
 
 
+REREAD_WINDOW = 20  # tool calls after a compaction in which a Read of an earlier file counts as read again
+
+
 def main_thread(path):
     out = {'flow': [], 'skills': [], 'agents': [], 'events': Counter(), 'errors': [], 'resumes': 0, 'tools': Counter(),
            'hook_messages': Counter()}
@@ -204,6 +208,7 @@ def main_thread(path):
     out['turns'], turn, reqs, blocks = [], None, {}, {}
     always, asked = out.setdefault('always', Counter()), False  # characters per source, until the first reply
     sk, window, last = out.setdefault('skill_bodies', {}), 0, {}  # last: skill -> the compaction window of its latest body
+    comps, read, known = out.setdefault('compactions', []), set(), set()  # read: each file a Read call named so far; known: those before the last boundary
 
     def entry(name):
         return sk.setdefault(name, {'calls': 0, 'bodies': 0, 'chars': 0, 'copies': 0, 'after_compact': 0})
@@ -211,6 +216,13 @@ def main_thread(path):
         t = d.get('type')
         att = d.get('attachment') or {}
         window += t == 'system' and d.get('subtype') == 'compact_boundary'
+        if t == 'system' and d.get('subtype') == 'compact_boundary':
+            meta, known = d.get('compactMetadata') or {}, set(read)
+            comps.append({'at': (d.get('timestamp') or '')[11:16], 'trigger': meta.get('trigger'), 'pre': meta.get('preTokens'), 'post': meta.get('postTokens'),
+                          'summary_chars': 0, 'calls': 0, 'reread': 0})
+        if d.get('isCompactSummary') and comps:
+            c = (d.get('message') or {}).get('content')
+            comps[-1]['summary_chars'] = len(c) if isinstance(c, str) else sum(len(x.get('text', '')) for x in c or [])
         asked = asked or t == 'assistant'
         if att.get('type') in ALWAYS and not asked:
             source, text = ALWAYS[att['type']]
@@ -257,6 +269,12 @@ def main_thread(path):
                 seen_tool.add(x['id'])
                 out['tools'][x['name']] += 1
                 inp = x.get('input') or {}
+                seen_path = str(inp.get('file_path')).replace('\\', '/').lower() if x['name'] == 'Read' else None  # shortcut: a file read by cat or sed in Bash is not seen, upgrade when an audit needs it
+                if comps and comps[-1]['calls'] < REREAD_WINDOW:
+                    comps[-1]['calls'] += 1
+                    comps[-1]['reread'] += seen_path in known
+                if seen_path:
+                    read.add(seen_path)
                 if turn:
                     turn['tools'] += 1
                     if k in reqs:
@@ -341,6 +359,9 @@ def main():
     print('agent calls:', mt['agents'])
     print('tool calls:', dict(mt['tools'].most_common()))
     print('events:', dict(mt['events']), ' tool errors:', len(mt['errors']))
+    for c in mt['compactions']:
+        print(f'compaction at {c["at"]} {c["trigger"]}: {(c["pre"] or 0) // 1000}k -> {(c["post"] or 0) // 1000}k tokens, summary {c["summary_chars"]} chars, '
+              f'read again {c["reread"]} of {c["calls"]} calls after it')
     print('hook blocks:', len(mt['blocks']))
     for b in mt['blocks']:
         print('  block:', b)
