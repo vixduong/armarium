@@ -76,9 +76,13 @@ def lines(path):
     with open(path, encoding='utf-8', errors='replace') as f:
         for l in f:
             try:
-                yield json.loads(l)
+                d = json.loads(l)
             except ValueError:
                 continue
+            msg = d.get('message') if isinstance(d, dict) else None
+            if isinstance(msg, dict) and isinstance(msg.get('content'), list):  # every reader takes a content list as blocks: a bare string becomes a text block, a number or null goes
+                msg['content'] = [x if isinstance(x, dict) else {'type': 'text', 'text': x} for x in msg['content'] if isinstance(x, (dict, str))]
+            yield d
 
 
 def bodies(d):
@@ -199,6 +203,7 @@ def usage(path):
 
 
 REREAD_WINDOW = 20  # tool calls after a compaction that its row counts
+WORD = re.compile(r'''[^\s'"`()<>|;&,=]+''')  # what a command or a script can hold as one path
 
 
 def norm(path):
@@ -208,14 +213,16 @@ def norm(path):
 def compactions(path):
     """One row per compact_boundary of a transcript: when, trigger, tokens before and after, summary characters, and of the
     next REREAD_WINDOW tool calls: reads (Read calls), reread (Read calls of a file a Read before the boundary named) and
-    named (other calls whose command or code names such a file: a cat in Bash, a file() in a REPL script). A REPL script
-    that calls Read is in both, so reread is the floor and reread + named the ceiling. copied: the boundary carries the id
-    of another session, the one a fork or a resume copied it from, which has the row too."""
-    comps, read, known, seen, session = [], set(), set(), set(), None
+    named (other calls whose command or code holds such a file's path as a whole word: a cat in Bash, a file() in a REPL
+    script; a path that itself holds a space or a shell character is looked for anywhere in the text). reread is the floor,
+    and named adds reads that no Read call shows; a REPL script that calls Read is in both. copied: the boundary carries the id of another session, the one a fork or a
+    resume copied it from, which has the row too."""
+    comps, read, known, odd, seen, session = [], set(), set(), [], set(), None  # odd: the known paths that are no single WORD
     for d in lines(path):
         session = d.get('sessionId') or session
         if d.get('type') == 'system' and d.get('subtype') == 'compact_boundary':
             meta, known = d.get('compactMetadata') or {}, set(read)
+            odd = [p for p in known if not WORD.fullmatch(p)]
             comps.append({'at': (d.get('timestamp') or '')[5:16].replace('T', ' '), 'trigger': meta.get('trigger'), 'pre': meta.get('preTokens'),
                           'post': meta.get('postTokens'), 'summary_chars': 0, 'calls': 0, 'reads': 0, 'reread': 0, 'named': 0, 'copied': d.get('sessionId')})
         c = (d.get('message') or {}).get('content')
@@ -233,7 +240,7 @@ def compactions(path):
                 row['calls'] += 1
                 row['reads'] += is_read
                 row['reread'] += file_read in known
-                row['named'] += not is_read and any(p in text for p in known)
+                row['named'] += not is_read and (not known.isdisjoint(w.rstrip('/.:') for w in WORD.findall(text)) or any(p in text for p in odd))
             if file_read:
                 read.add(file_read)
     for row in comps:
