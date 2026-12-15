@@ -6,6 +6,19 @@ TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "skill-reach")
 fails = total = 0
 
 
+def no_symlink():
+    probe = os.path.join(tempfile.mkdtemp(), "l")
+    try:
+        os.symlink(probe + "x", probe)
+    except OSError:
+        return "Windows allows symlinks only with Developer Mode or elevated"
+
+
+NO_LINK = no_symlink()
+NO_FIFO = None if hasattr(os, "mkfifo") else "no named pipes (os.mkfifo) on this OS"
+NO_CTRL = "Windows file names cannot hold control characters" if os.name == "nt" else None
+
+
 def run(files, overrides=None, settings_text=None, links=None, fifos=(), more_settings=(), missing=None, defaults=False):
     """files: {root-relative path: text}. links: {root-relative path: outside target}. fifos: root-relative names of named pipes.
     more_settings: override dicts for SETTINGS2, SETTINGS3. missing: "root" or "settings" passes a path that does not exist (shown as NODIR).
@@ -33,7 +46,7 @@ def run(files, overrides=None, settings_text=None, links=None, fifos=(), more_se
     args = ["--settings", *([nodir] if missing == "settings" else names), "--roots", nodir if missing == "root" else root]
     env = dict(os.environ)
     if defaults:
-        args, env["HOME"] = [], tmp
+        args, env["HOME"], env["USERPROFILE"] = [], tmp, tmp  # Windows reads ~ from USERPROFILE
     try:
         p = subprocess.run([sys.executable, "-I", TOOL, *args], capture_output=True, text=True, timeout=10, env=env)
     except subprocess.TimeoutExpired:
@@ -44,9 +57,13 @@ def run(files, overrides=None, settings_text=None, links=None, fifos=(), more_se
     return p.returncode, out
 
 
-def case(label, want_rc, want, files=(), nothing_else=False, exact=None, n_lines=None, max_secs=None, **kw):
-    """want_rc: an int or a tuple of ints. exact: the whole output. n_lines: the number of output lines. max_secs: the run's time limit."""
+def case(label, want_rc, want, files=(), nothing_else=False, exact=None, n_lines=None, max_secs=None, skip=None, **kw):
+    """want_rc: an int or a tuple of ints. exact: the whole output. n_lines: the number of output lines. max_secs: the run's time limit.
+    skip: the reason this OS cannot build the case; it prints a "skip" line, which bin/check counts."""
     global fails, total
+    if skip:
+        print("skip %s: %s" % (label, skip))
+        return
     total += 1
     start = time.time()
     rc, out = run(dict(files), **kw)
@@ -58,7 +75,7 @@ def case(label, want_rc, want, files=(), nothing_else=False, exact=None, n_lines
         print("FAIL %s: rc %d, want %s, %r in %r (%.1f s)" % (label, rc, want_rc, want, out[:300], took))
 
 
-HIT = lambda path, value="off": ["%s  proto  %s  SETTINGS" % (path, value)]
+HIT = lambda path, value="off": ["%s  proto  %s  SETTINGS" % (path.replace("/", os.sep), value)]
 case("Skill tool call: hit", 1, HIT("a.md:2"), {"a.md": 'x\nCall the Skill tool with "proto" now.\n'})
 case("Skill tool names another skill: no hit", 0, [], {"a.md": 'Call the Skill tool with "other"; proto is nice.\n'}, nothing_else=True)
 case("/name command: hit", 1, HIT("a.md:1"), {"a.md": "Run /proto first.\n"})
@@ -73,7 +90,7 @@ case("a non-.md file: no hit", 0, [], {"a.txt": "/proto\n"}, nothing_else=True)
 outside = tempfile.mkdtemp()
 with open(os.path.join(outside, "b.md"), "w") as f:
     f.write("/proto\n")
-case("symlink out of the root: not followed", 0, [], {"a.md": "none\n"}, links={"out": outside}, nothing_else=True)
+case("symlink out of the root: not followed", 0, [], {"a.md": "none\n"}, links={"out": outside}, nothing_else=True, skip=NO_LINK)
 case("settings not JSON: exit 2", 2, ["skill-reach: SETTINGS"], {"a.md": "/proto\n"}, settings_text="{oops")
 case("settings not an object: exit 2", 2, ["skill-reach: SETTINGS"], settings_text="[]")
 # item 1: a backticked name after invoke or call
@@ -91,7 +108,7 @@ case("settings of 200000 [: exit 2, one line", 2, ["skill-reach: SETTINGS"], set
 case("form feed, FS, NEL, LS and a lone CR before the call: right line", 1, HIT("a.md:2"),
      {"a.md": "a\x0cb\x1cc\x85d" + chr(0x2028) + "e\rf\nRun /proto\n"})
 # item 5: only regular files up to 2 MB
-case("a named pipe called x.md: skipped", 0, [], {"a.md": "none\n"}, fifos=["x.md"], nothing_else=True)
+case("a named pipe called x.md: skipped", 0, [], {"a.md": "none\n"}, fifos=["x.md"], nothing_else=True, skip=NO_FIFO)
 case("a file over 2 MB: skipped", 0, [], {"big.md": "/proto\n" + "x" * (2 * 1024 * 1024)}, nothing_else=True)
 # item 6: one line per call site, settings joined, sorted by path then numeric line
 case("two settings hide it: one line per call site, sorted", 1, [],
@@ -106,10 +123,10 @@ case("a file about the skill in another skill's directory: hit", 1, HIT("other/r
 case("the skill's own directory under skills/: no hit", 0, [], {"plugin/skills/proto/references/x.md": "/proto\n"}, nothing_else=True)
 # item 9: control characters in a path do not forge a line
 case("control characters in a file name are escaped", 1, [], {"a\nb.md": "/proto\n", "c\x1b[31m.md": "/proto\n"},
-     exact="a\\u000ab.md:1  proto  off  SETTINGS\nc\\u001b[31m.md:1  proto  off  SETTINGS\n")
+     exact="a\\u000ab.md:1  proto  off  SETTINGS\nc\\u001b[31m.md:1  proto  off  SETTINGS\n", skip=NO_CTRL)
 # item 10: mutations nothing caught
 case("/name after a path character: no hit", 0, [], {"a.md": "x/proto  ./proto  ~/proto  a-/proto\n"}, nothing_else=True)
 case("quoted name continues past proto: no hit", 0, [], {"a.md": 'the Skill tool with "proto-two"\n'}, nothing_else=True)
-case("linked .md file that leads out of the root: no hit", 0, [], {"a.md": "none\n"}, links={"c.md": os.path.join(outside, "b.md")}, nothing_else=True)
+case("linked .md file that leads out of the root: no hit", 0, [], {"a.md": "none\n"}, links={"c.md": os.path.join(outside, "b.md")}, nothing_else=True, skip=NO_LINK)
 print("skill-reach test: %d of %d failed" % (fails, total) if fails else "skill-reach test: ok (%d cases)" % total)
 sys.exit(1 if fails else 0)
