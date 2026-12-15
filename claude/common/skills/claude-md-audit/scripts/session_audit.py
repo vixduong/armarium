@@ -10,6 +10,7 @@ Reads <id>.jsonl plus <id>/subagents/*.jsonl (+ .meta.json). Prints:
     context-mode denied)
   main thread: Flow lines, Skill calls, Agent calls (type, model override, description),
     instruction files loaded (CLAUDE.md, memory) with size, hook system messages
+  each compaction of the main thread and of a subagent: see compactions()
   hook blocks (real and distinct), permission denials, context-mode folds, tool errors, resumes
   main by context band, and the findings (P0-P3, HIGH/MEDIUM/LOW) each agent's final message labels
   --turns: per prompt, its cost, context range, Poll-only requests, whether a Flow line came before the first tool call,
@@ -197,6 +198,49 @@ def usage(path):
             'span': f'{(first or "")[11:16]}-{(last or "")[11:16]}'}
 
 
+REREAD_WINDOW = 20  # tool calls after a compaction that its row counts
+
+
+def norm(path):
+    return str(path).replace('\\\\', '/').replace('\\', '/').lower()  # one spelling for a path as Windows, JSON or JS source writes it
+
+
+def compactions(path):
+    """One row per compact_boundary of a transcript: when, trigger, tokens before and after, summary characters, and of the
+    next REREAD_WINDOW tool calls: reads (Read calls), reread (Read calls of a file a Read before the boundary named) and
+    named (other calls whose command or code names such a file: a cat in Bash, a file() in a REPL script). A REPL script
+    that calls Read is in both, so reread is the floor and reread + named the ceiling. copied: the boundary carries the id
+    of another session, the one a fork or a resume copied it from, which has the row too."""
+    comps, read, known, seen, session = [], set(), set(), set(), None
+    for d in lines(path):
+        session = d.get('sessionId') or session
+        if d.get('type') == 'system' and d.get('subtype') == 'compact_boundary':
+            meta, known = d.get('compactMetadata') or {}, set(read)
+            comps.append({'at': (d.get('timestamp') or '')[5:16].replace('T', ' '), 'trigger': meta.get('trigger'), 'pre': meta.get('preTokens'),
+                          'post': meta.get('postTokens'), 'summary_chars': 0, 'calls': 0, 'reads': 0, 'reread': 0, 'named': 0, 'copied': d.get('sessionId')})
+        c = (d.get('message') or {}).get('content')
+        if d.get('isCompactSummary') and comps:
+            comps[-1]['summary_chars'] = chars([x.get('text') if isinstance(x, dict) else x for x in c] if isinstance(c, list) else c)
+        for x in c if d.get('type') == 'assistant' and isinstance(c, list) else []:
+            if not isinstance(x, dict) or x.get('type') != 'tool_use' or x.get('id') in seen:
+                continue  # a nested call is written twice
+            seen.add(x.get('id'))
+            inp = x.get('input') or {}
+            is_read = x.get('name') == 'Read'
+            file_read = norm(inp['file_path']) if is_read and inp.get('file_path') else None
+            if comps and comps[-1]['calls'] < REREAD_WINDOW:
+                row, text = comps[-1], norm(inp.get('command') or inp.get('code') or '')
+                row['calls'] += 1
+                row['reads'] += is_read
+                row['reread'] += file_read in known
+                row['named'] += not is_read and any(p in text for p in known)
+            if file_read:
+                read.add(file_read)
+    for row in comps:
+        row['copied'] = row['copied'] not in (None, session)
+    return comps
+
+
 def main_thread(path):
     out = {'flow': [], 'skills': [], 'agents': [], 'events': Counter(), 'errors': [], 'resumes': 0, 'tools': Counter(),
            'hook_messages': Counter()}
@@ -310,8 +354,9 @@ def main():
     for sub in sorted(glob.glob(base + '/subagents/*.jsonl'), key=os.path.getmtime):
         sub_bodies.update(name for d in lines(sub) for name, _ in bodies(d))
         meta = json.load(open(sub[:-6] + '.meta.json')) if os.path.exists(sub[:-6] + '.meta.json') else {}
-        rows.append((meta.get('agentType', '?'), meta.get('description', '')[:40], usage(sub)))
+        rows.append((meta.get('agentType', '?'), meta.get('description', '')[:40], dict(usage(sub), compactions=compactions(sub))))
     mt = main_thread(path)
+    mt['compactions'] = compactions(path)
     mt['subagent_bodies'] = dict(sub_bodies)
     if '--json' in args:
         print(json.dumps({'agents': rows, 'main': mt}, default=list, ensure_ascii=False, indent=1))
@@ -341,6 +386,10 @@ def main():
     print('agent calls:', mt['agents'])
     print('tool calls:', dict(mt['tools'].most_common()))
     print('events:', dict(mt['events']), ' tool errors:', len(mt['errors']))
+    for a, c in [('main', c) for c in mt['compactions']] + [(a, c) for a, _, u in rows[1:] for c in u['compactions']]:
+        print(f'compaction {a} {c["at"]} {c["trigger"]}: {(c["pre"] or 0) // 1000}k -> {(c["post"] or 0) // 1000}k tokens, summary {c["summary_chars"]} chars; '
+              f'next {c["calls"]} calls: {c["reads"]} Read, {c["reread"]} of a file read before it, {c["named"]} other calls name one'
+              + (' (copied from another session)' if c['copied'] else ''))
     print('hook blocks:', len(mt['blocks']))
     for b in mt['blocks']:
         print('  block:', b)
