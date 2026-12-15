@@ -9,7 +9,7 @@
 # but for the Report row's reviewer call, which may block one retry (never after its own feedback).
 # A turn with a Flow line must also end on a reply holding a ✓ or ✗ line: the Exit's Done-when list. A ✓ item (its line
 # and indented sub-bullets) that names an exception blocks: CLAUDE.md Exit makes it ✗. A turn whose cwd repo changed
-# files the frontend gate's `paths:` cover (commits since the prompt, or dirty files touched since) needs `UI` on its Flow line.
+# files the frontend gate's `paths:` cover, minus test, mock, story and e2e files, (commits since the prompt, or dirty files touched since) needs `UI` on its Flow line.
 # A Report turn whose Exit lists the `reviewer` call as ✗ with no such Agent call in the turn is sent back once to make it.
 # A turn on a row with a playbook is sent back once when its Exit lacks a ✓ or ✗ line for an id of the playbook's Exit items (HK9).
 # A Git turn that ran an op with no `git status` before and after it, and an Agent docs turn that edited a file with no `wc -l`, are sent back once (HK3); the commands are read from the `command` and `code` of the turn's tool calls.
@@ -113,7 +113,9 @@ def ui_changes(cwd, since):
         path = os.path.join(top, rec[3:])
         if rec[3:] and os.path.isfile(path) and os.path.getmtime(path) >= since:
             names.add(rec[3:])
-    return sorted(n for n in names if n.lower().endswith(exts))
+    # shortcut: a route dir named test(s) or e2e is skipped too; anchor the dir names if a real screen there goes unflagged
+    test = re.compile(r"(^|/)(__tests__|__mocks__|__fixtures__|tests?|e2e|cypress|playwright)/|\.(test|spec|stories|cy)\.[^/]+$", re.I)  # no screen changes
+    return sorted(n for n in names if n.lower().endswith(exts) and not test.search(n))
 
 try:
     data = json.loads(sys.stdin.buffer.read().decode("utf-8"))  # Claude Code sends UTF-8; Windows would decode stdin as cp1252

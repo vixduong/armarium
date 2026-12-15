@@ -56,6 +56,8 @@ for name, records, active, expect in CASES:
 r = run([asst(FLOW, write("/r/index.html", 250))])
 if blocked(r) and "250" not in r[1].get("reason", ""):
     fails += 1; print("FAIL reason names the line count: %s" % r[1])
+if blocked(r) and "index.html (250)" not in r[1].get("reason", ""):
+    fails += 1; print("FAIL reason names each counted file with its lines (issue #51): %s" % r[1])
 if blocked(r) and "review-animations" not in r[1].get("reason", ""):
     fails += 1; print("FAIL reason names review-animations for animated diffs: %s" % r[1])
 
@@ -63,6 +65,7 @@ if blocked(r) and "review-animations" not in r[1].get("reason", ""):
 DOCFLOW = text("Flow: Agent docs → `writing-for-agents`")
 r = run([asst(DOCFLOW, write("/r/convert.py", 250)), asst(agent("reviewer")), asst(text("done"))])
 if not blocked(r) or "Code" not in r[1].get("reason", ""): fails += 1; print("FAIL prose row + big code needs the Code row: %s" % (r,))
+if blocked(r) and "convert.py (250)" not in r[1].get("reason", ""): fails += 1; print("FAIL the Code-row reason names the files when it fires alone: %s" % (r,))
 r = run([asst(DOCFLOW, write("/r/convert.py", 250)), asst(text("done"))])
 if not blocked(r) or "reviewer" not in r[1].get("reason", "") or "Code row" not in r[1].get("reason", ""): fails += 1; print("FAIL no reviewer and no Code row: both reasons: %s" % (r,))
 r = run([asst(DOCFLOW, text("Flow: Code flow (feature: `tdd`)"), write("/r/convert.py", 250)), asst(agent("reviewer")), asst(text("done"))])
@@ -112,6 +115,7 @@ with tempfile.TemporaryDirectory() as repo:
     lines_file(os.path.join(repo, "app.js"), 250)
     r = run(REPL_TURN, cwd=repo)
     if blocked(r) != True: fails += 1; print("FAIL REPL write seen by git: %s" % (r,))
+    if blocked(r) and "app.js (250)" not in r[1].get("reason", ""): fails += 1; print("FAIL a file only git sees is named in the reason (issue #51): %s" % (r,))
     lines_file(os.path.join(repo, "notes.md"), 400); os.remove(os.path.join(repo, "app.js"))
     r = run(REPL_TURN, cwd=repo)
     if blocked(r): fails += 1; print("FAIL markdown seen by git does not count: %s" % (r,))

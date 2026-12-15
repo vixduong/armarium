@@ -235,14 +235,18 @@ except Exception as e:  # a Stop hook never fails the turn; the stderr line tell
 
 reasons = []
 changed = sum(per_file.values())
+def counted():  # issue #51: name the files, so a file another session wrote can be told apart in one step
+    top = sorted(per_file.items(), key=lambda kv: -kv[1])
+    return " Counted: %s%s." % (", ".join("%s (%d)" % ("/".join(p.replace("\\", "/").split("/")[-2:]), n) for p, n in top[:5]),
+                                ", and %d more" % (len(top) - 5) if len(top) > 5 else "")
 if flow and not reviewed and (changed > 80 or len(per_file) > 2):
     reasons.append("This turn changed %d lines in %d files, which is not Small (Code flow step 8), but no `reviewer` ran on those edits. "
         "Run the `reviewer` agent on the diff now and fix its P0/P1; animation in the diff → also `review-animations`. "
-        "A ✗ in the Exit does not replace the review." % (changed, len(per_file)))
+        "A ✗ in the Exit does not replace the review." % (changed, len(per_file)) + counted())
 if flow and prose_only and (changed > 80 or len(per_file) > 2):
     reasons.append("Its Flow lines name only prose rows, but %d lines in %d files are code: add the Code row for them "
         "(Route: several deliverables → one row each), with a plan file when Big, each behavior's test red before its code, "
-        "and that row's Done-when in the Exit." % (changed, len(per_file)))
+        "and that row's Done-when in the Exit." % (changed, len(per_file)) + (counted() if reviewed else ""))
 if origin_head:
     reasons.append("A security-only `reviewer` ran, but `git rev-parse origin/HEAD` resolves here, so Code flow step 8 picks "
         "`security-review`. Call it now, or list it ✗ in the Exit with the error it gave.")

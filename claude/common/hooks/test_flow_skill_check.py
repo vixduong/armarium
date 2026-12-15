@@ -287,6 +287,18 @@ with tempfile.TemporaryDirectory() as repo:
     if blocked(r): fails += 1; print("FAIL a Git-row turn commits UI files without being UI work", r)
     r = run(turn(CODE_FLOW)[:1] + [asst(text("answer"))], cwd=repo)
     if blocked(r): fails += 1; print("FAIL no Flow line, no UI check", r)
+with tempfile.TemporaryDirectory() as repo:  # a test of a component is not UI work: nothing to screenshot
+    git(repo, "init", "-q"); git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base")
+    os.makedirs(os.path.join(repo, "src", "__tests__"))
+    for name in ("page.test.tsx", "page.spec.tsx", "x.stories.tsx", "x.cy.tsx", os.path.join("__tests__", "page.tsx")):
+        open(os.path.join(repo, "src", name), "w").write("x\n")
+    git(repo, "add", "."); git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "tests")
+    r = run(turn(CODE_FLOW), cwd=repo)
+    if blocked(r) and "UI" in r[1].get("reason", ""): fails += 1; print("FAIL test files of a component need no UI row", r)
+    open(os.path.join(repo, "src", "page.tsx"), "w").write("x\n")  # beside them a real screen still counts, alone
+    r = run(turn(CODE_FLOW), cwd=repo)
+    reason = r[1].get("reason", "")
+    if not blocked(r) or "src/page.tsx" not in reason or any(s in reason for s in (".test.", ".stories.", ".cy.", "__tests__")): fails += 1; print("FAIL only the screen file is named", r)
 with tempfile.TemporaryDirectory() as repo:
     git(repo, "init", "-q"); git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base")
     open(os.path.join(repo, "app.py"), "w").write("x\n")
