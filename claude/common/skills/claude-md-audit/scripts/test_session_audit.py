@@ -222,13 +222,17 @@ BOUNDARY = {'type': 'system', 'subtype': 'compact_boundary', 'compactMetadata': 
 rows = [dict(r, sessionId='old') for r in [
     calls('m1', 'Read', {'file_path': 'C:\\Repo\\a.py'}, '10:00:10'),
     calls('m2', 'Read', {}, '10:00:20'),
+    calls('m0', 'Read', {'file_path': '/x/app/(site)/page one.tsx'}, '10:00:30'),
     at(dict(BOUNDARY), '10:02:00'),
-    {'type': 'user', 'isCompactSummary': True, 'message': {'content': [{'type': 'text', 'text': 'ab'}, {'type': 'text', 'text': 'cde'}]}},  # a summary as text blocks
+    {'type': 'user', 'isCompactSummary': True, 'message': {'content': ['ab', {'type': 'text', 'text': 'cde'}]}},  # a list that holds a bare string beside a text block
 ]] + [dict(r, sessionId='new') for r in [
     calls('m3', 'Read', {}, '10:02:10'),  # a Read with no file_path is not a re-read of the one before the boundary
     calls('m4', 'Bash', {'command': 'sed -n 1,5p c:/repo/a.py'}, '10:02:20'),  # a read Bash made
     calls('m5', 'REPL', {'code': "await file('C:\\\\Repo\\\\a.py').text()"}, '10:02:30'),  # JS source doubles the backslash
     calls('m6', 'Bash', {'command': 'ls'}, '10:02:40'),
+    calls('m7', 'Bash', {'command': 'cat c:/repo/a.py.bak /x/c:/repo/a.py'}, '10:02:50'),  # two other files whose paths hold the path of the first
+    calls('m8', 'Bash', {'command': "wc -l '/x/app/(site)/page one.tsx'"}, '10:02:55'),  # a path that holds a space and parentheses
+    calls('m9', 'Bash', {'command': 'echo done with c:/repo/a.py.'}, '10:02:58'),  # a full stop after the path
     at(dict(BOUNDARY), '10:05:00'),
 ]]
 open(four, 'w').write('\n'.join(json.dumps(r) for r in rows) + '\n')
@@ -239,14 +243,14 @@ json.dump({'agentType': 'worker', 'description': 'long one'}, open(os.path.join(
 p = subprocess.run([sys.executable, '-I', SCRIPT, four, '--json'], capture_output=True, text=True, encoding='utf-8')
 got = json.loads(p.stdout) if p.returncode == 0 else {'main': {'compactions': p.stderr[-200:]}, 'agents': [0, [0, 0, {}]]}
 row = {'trigger': 'auto', 'pre': 300000, 'post': 40000}
-check('a compaction row: no path is no re-read, Bash and REPL calls that name the file, a copied boundary, a summary in text blocks',
-      got['main']['compactions'] == [dict(row, at='11-23 10:02', summary_chars=5, calls=4, reads=1, reread=0, named=2, copied=True),
+check('a compaction row: no path is no re-read, Bash and REPL calls that name the file, a copied boundary, a bare string in a summary list, a longer path that holds its path',
+      got['main']['compactions'] == [dict(row, at='11-23 10:02', summary_chars=5, calls=7, reads=1, reread=0, named=4, copied=True),
                                      dict(row, at='11-23 10:05', summary_chars=0, calls=0, reads=0, reread=0, named=0, copied=False)], got['main']['compactions'])
 check("a subagent's compaction is in its row", got['agents'][1][2].get('compactions') == [dict(row, at='11-23 10:01', summary_chars=0, calls=1, reads=1, reread=1, named=0, copied=False)],
       got['agents'][1][2].get('compactions'))
 p = subprocess.run([sys.executable, '-I', SCRIPT, four], capture_output=True, text=True, encoding='utf-8')
 check('text run: the copied boundary is marked and the subagent has its line',
-      '2 other calls name one (copied from another session)' in p.stdout and 'compaction worker 11-23 10:01' in p.stdout, p.stdout[-500:] + p.stderr[-200:])
+      '4 other calls name one (copied from another session)' in p.stdout and 'compaction worker 11-23 10:01' in p.stdout, p.stdout[-500:] + p.stderr[-200:])
 p = subprocess.run([sys.executable, '-I', SCRIPT, two], capture_output=True, text=True, encoding='utf-8')
 check('default text: distinct hook blocks, bands, no Exit lists', 'hook blocks: 1' in p.stdout and '400-600k' in p.stdout and '✓ gate green' not in p.stdout, p.stdout[-400:])
 check('default text: no cold cache write lines', 'cold cache write' not in p.stdout, p.stdout[-400:])
