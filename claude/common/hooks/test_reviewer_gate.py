@@ -108,7 +108,8 @@ LATER = "2090-01-01T00:00:00.000Z"  # a prompt after every commit and file of th
 OLD = 1700000000  # 2023: an mtime before the prompt
 with tempfile.TemporaryDirectory() as repo:
     git(repo, "init", "-q"); git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base")
-    REPL_TURN = [prompt("build it", T0), asst(FLOW, repl("await write('app.js', s)")), asst(text("done"))]
+    NAMED = "app.js notes.md old.js shot.png link.js audit.jsonl run.log"  # the turn names these, so each filter below is what drops them
+    REPL_TURN = [prompt("build it", T0), asst(FLOW, repl("await write('app.js', s) // %s" % NAMED)), asst(text("done"))]
     lines_file(os.path.join(repo, "app.js"), 250)
     r = run(REPL_TURN, cwd=repo)
     if blocked(r) != True: fails += 1; print("FAIL REPL write seen by git: %s" % (r,))
@@ -118,6 +119,44 @@ with tempfile.TemporaryDirectory() as repo:
     lines_file(os.path.join(repo, "old.js"), 250); os.utime(os.path.join(repo, "old.js"), (OLD, OLD))
     r = run(REPL_TURN, cwd=repo)
     if blocked(r): fails += 1; print("FAIL file dirty from before the turn does not count: %s" % (r,))
+    # a file changed during the turn that no tool input of the turn names: another session in the same work tree
+    lines_file(os.path.join(repo, "other.js"), 250)
+    r = run(REPL_TURN, cwd=repo)
+    if blocked(r): fails += 1; print("FAIL a file no tool input of the turn names is another session's: %s" % (r,))
+    r = run([prompt("go", T0), asst(FLOW, repl("await $`sed -i s/a/b/ other.js`")), asst(text("done"))], cwd=repo)
+    if not blocked(r): fails += 1; print("FAIL a file a REPL or shell command names is the turn's: %s" % (r,))
+    r = run([prompt("go", T0), asst(FLOW, agent("worker")), asst(text("done"))], cwd=repo)
+    if not blocked(r): fails += 1; print("FAIL a writing subagent may have changed any file: %s" % (r,))
+    r = run([prompt("go", T0), asst(FLOW, repl("await tools.Agent({subagent_type: 'worker', prompt: 'p'})")), asst(text("done"))], cwd=repo)
+    if not blocked(r): fails += 1; print("FAIL a writing subagent launched from a REPL may have changed any file: %s" % (r,))
+    r = run([prompt("go", T0), asst(FLOW, agent("explorer")), asst(text("done"))], cwd=repo)
+    if blocked(r): fails += 1; print("FAIL a read-only subagent changes no file: %s" % (r,))
+    r = run([prompt("go", T0), asst(FLOW, repl("for (const f of files) await edit(f, a, b)")), asst(text("done"))], cwd=repo)
+    if not blocked(r): fails += 1; print("FAIL a REPL edit of a path held in a variable may be any file: %s" % (r,))
+    r = run([prompt("go", T0), asst(FLOW, {"type": "tool_use", "name": "Bash", "input": {"command": "sed -i s/a/b/ src/*.js"}}), asst(text("done"))], cwd=repo)
+    if not blocked(r): fails += 1; print("FAIL an in-place shell edit over a glob may be any file: %s" % (r,))
+    r = run([prompt("go", T0), asst(FLOW, repl("await tools.Agent({prompt: 'fix'}); await tools.Agent({subagent_type: 'explorer', prompt: 'r'})")), asst(text("done"))], cwd=repo)
+    if not blocked(r): fails += 1; print("FAIL an untyped agent beside a typed explorer can write: %s" % (r,))
+    # review of the option 2 landing: commands that write files they never name
+    for cmd in ("cd src\nsed -i 's/a/b/' *.js", "sed -Ei s/a/b/ src/*.js", "sed --in-place s/a/b/ src/*.js", "perl -p -i -e s/a/b/ src/*.js",
+                "git checkout HEAD~1 -- src/", "prettier -w src", "ruff check --fix .", "patch -p1 < x.diff", "cp -r tpl/ src/"):
+        r = run([prompt("go", T0), asst(FLOW, {"type": "tool_use", "name": "Bash", "input": {"command": cmd}}), asst(text("done"))], cwd=repo)
+        if not blocked(r): fails += 1; print("FAIL a shell command that writes unnamed files (%r) may be any file: %s" % (cmd, r))
+    for code in ("for (const f of fs) await write(`src/${f}.ts`, s)", "await tools.Write({file_path: p, content: s})", "await tools.Edit({file_path: p, old_string: a, new_string: b})"):
+        r = run([prompt("go", T0), asst(FLOW, repl(code)), asst(text("done"))], cwd=repo)
+        if not blocked(r): fails += 1; print("FAIL a REPL write to a computed path (%r) may be any file: %s" % (code, r))
+    r = run([prompt("go", T0), asst(FLOW, {"type": "tool_use", "name": "SendMessage", "input": {"to": "a1", "message": "fix the test"}}), asst(text("done"))], cwd=repo)
+    if not blocked(r): fails += 1; print("FAIL a message that resumes an agent may have changed any file: %s" % (r,))
+    r = run([prompt("go", T0), asst(FLOW, {"type": "tool_use", "name": "Agent", "input": {"subagent_type": ["worker"], "prompt": "p"}}), asst(text("done"))], cwd=repo)
+    if not blocked(r): fails += 1; print("FAIL an agent with an odd subagent_type counts as a writer: %s" % (r,))
+    for code in ('await tools.Agent({subagent_type: "explorer", prompt: "r"})', "process.stdout.write('x')"):
+        r = run([prompt("go", T0), asst(FLOW, repl(code)), asst(text("done"))], cwd=repo)
+        if blocked(r): fails += 1; print("FAIL %r writes no file: %s" % (code, r))
+    r = run([prompt("old", T0), asst(FLOW, agent("worker")), asst(text("done")), prompt("go", T0), asst(FLOW), asst(text("done"))], cwd=repo)
+    if blocked(r): fails += 1; print("FAIL a worker of an earlier turn does not make this turn a writer: %s" % (r,))
+    r = run([prompt("go", T0), asst(FLOW, {"type": "tool_use", "name": "NotebookEdit", "input": {"notebook_path": os.path.join(repo, "other.js")}}), asst(text("done"))], cwd=repo)
+    if not blocked(r): fails += 1; print("FAIL a path in any input field names the file: %s" % (r,))
+    os.remove(os.path.join(repo, "other.js"))
     lines_file(os.path.join(repo, "w.js"), 60)
     r = run([prompt("go", T0), asst(FLOW, write(os.path.join(repo, "w.js"), 60)), asst(text("done"))], cwd=repo)
     if blocked(r): fails += 1; print("FAIL a Write git also sees is counted once (60, not 120): %s" % (r,))
@@ -143,7 +182,7 @@ with tempfile.TemporaryDirectory() as repo:
     lines_file(os.path.join(repo, "t.js"), 10); git(repo, "add", "t.js")
     git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "t")
     lines_file(os.path.join(repo, "t.js"), 230)
-    r = run(REPL_TURN, cwd=repo)
+    r = run([prompt("go", T0), asst(FLOW, repl("await write('t.js', s)")), asst(text("done"))], cwd=repo)
     if not blocked(r): fails += 1; print("FAIL tracked file edited this turn counts via numstat: %s" % (r,))
     # a review that ran before any file changed (a plan review) is not the review of this diff
     early = dict(asst(agent("reviewer")), timestamp="2026-01-01T00:00:01.000Z")

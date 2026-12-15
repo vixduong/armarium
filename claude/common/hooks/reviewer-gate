@@ -11,6 +11,10 @@
 # Paths are resolved through symlinks first, so a Write through a link into a repo (the ~/.claude entries) counts.
 # shortcut: git counts a file's whole diff against HEAD and skips deletions, so earlier uncommitted edits to a file
 # touched this turn count too; snapshot numstat at UserPromptSubmit if that over-blocks.
+# A file only git sees counts when the turn's REPL code, shell commands or agent prompts name its file name, or the turn
+# launched a subagent that can write: another session editing the same work tree is not this turn's code.
+# A REPL edit()/write() whose path holds no literal file name, or an in-place shell edit (sed -i, --write, git apply), counts as
+# a writer too. shortcut: a generator script (python gen.py) that writes unnamed files goes uncounted; match on the directory if that under-blocks.
 # Not this turn's code: a tracked file the turn edited and put back as HEAD has it (broken to prove a check fires, then
 # restored), and an untracked .log or .jsonl only git sees (a log some hook or tool wrote).
 # Also step 8's security branch: a security-only reviewer prompt while `git rev-parse origin/HEAD` resolves in cwd, cwd has work the skill can read and no
@@ -31,6 +35,11 @@ PROSE_ROWS = ("agent docs", "writing", "report", "research", "plan or spec", "an
 REVIEW_IN_CODE = re.compile(r"""subagent_type\s*:\s*['"]reviewer['"]|skill\s*:\s*['"](?:[\w-]+:)?code-review['"]""")
 SECURITY = re.compile(r"\bsecurity[- ]only\b", re.I)  # step 8's own phrase for the reviewer that stands in for `security-review`
 SEC_SKILL_IN_CODE = re.compile(r"""skill\s*:\s*['"](?:[\w-]+:)?security-review['"]""")
+READ_ONLY_AGENTS = {"reviewer", "explorer", "Explore", "researcher", "oracle", "Plan", "claude-code-guide", "web-fetch"}  # their tool lists hold no Write/Edit
+AGENT_TYPE_IN_CODE = re.compile(r"""subagent_type['"]?\s*:\s*['"]([\w:.-]+)['"]""")
+UNNAMED_WRITE = re.compile(r"""(?:\btools\.(?:Write|Edit)|(?<![\w.$])(?:edit|write))\(\s*(?![^,)]*['"`](?:[^'"`,)]*/)?[\w.-]+\.\w+['"`])""")  # a REPL edit()/write()/tools.Write/Edit whose path ends in no literal file name
+BULK_SHELL = re.compile(r"""\bsed\b[^|;&\n]*\s(?:-\w*i|--in-place)|\bperl\b[^|;&\n]*\s-\w*i|--write\b|--fix\b|\bgit\s+(?:apply|am|stash\s+(?:pop|apply)|restore)\b"""
+                        r"""|\bgit\s+checkout\b[^|;&\n]*\s--(?:\s|$)|\bpatch\s+-|\b(?:prettier|gofmt|black|cargo\s+fmt|go\s+fmt|ruff\s+format)\b|\bcp\s+-\w*[rR]|\bunzip\b|\btar\s+-?\w*x|spotless:apply""")
 
 def lines(s): return len(str(s or "").splitlines())
 
@@ -76,7 +85,7 @@ def in_a_repo(p):
     return outside_dirs.get(d, False)
 
 # shortcut: a second repo is seen through the transcript's Write/Edit only, a git scan of it would count other sessions' files; scan it when REPL or subagent edits there go unreviewed
-def git_changes(cwd, since):
+def git_changes(cwd, since, keep=lambda p: True):
     """({key(path): changed lines}, complete) for non-doc files in cwd's work tree modified at or after `since` (epoch s).
     complete is False when the scan stopped early, the turn being past Small already."""
     def git(*a): return subprocess.run([which("git"), "-C", cwd, *a], capture_output=True, timeout=3).stdout.decode("utf-8", "replace")
@@ -95,7 +104,7 @@ def git_changes(cwd, since):
         rel = rec[3:]
         path = os.path.join(top, rel)
         if (not rel or rel.lower().endswith(DOCS) or os.path.islink(path) or not os.path.isfile(path)
-                or os.path.getmtime(path) < since):
+                or os.path.getmtime(path) < since or not keep(key(path))):
             continue
         if rel in numstat:
             out[key(path)] = numstat[rel]
@@ -129,6 +138,7 @@ try:
     after_edit = False  # whether a transcript edit of this turn preceded a review
     outside, reviews = [], 0  # this turn's Write/Edit paths outside the roots: (path, lines, reviews before it); looked up after the loop
     sec_reviewer = sec_skill = False  # step 8: `git rev-parse origin/HEAD` succeeds → `security-review`, not a security-only reviewer
+    said, writer = [], False  # the turn's REPL code, shell commands and agent prompts; whether it launched a subagent that can write
     with open(data.get("transcript_path") or "", encoding="utf-8") as f:
         for line in f:
             try:
@@ -146,6 +156,7 @@ try:
                     after_edit = False
                     outside, reviews = [], 0
                     sec_reviewer = sec_skill = False
+                    said, writer = [], False
                     try:
                         since = datetime.fromisoformat(r["timestamp"].replace("Z", "+00:00")).timestamp()
                     except (KeyError, ValueError, AttributeError):
@@ -163,6 +174,18 @@ try:
                     continue
                 name, inp = b.get("name"), b.get("input") or {}
                 path = str(inp.get("file_path", ""))
+                if name not in ("Write", "Edit", "MultiEdit"):
+                    text_in = json.dumps(inp, ensure_ascii=False)  # every field: code, command, prompt, notebook_path, commands
+                    said.append(text_in.lower())
+                    raw = " ".join(str(v) for v in inp.values())  # unescaped: a newline or quote stays itself for the regexes below
+                    if name in ("Agent", "Task"):
+                        writer = writer or str(inp.get("subagent_type")) not in READ_ONLY_AGENTS
+                    elif name == "SendMessage":  # resumes an agent whose type the turn does not show
+                        writer = True
+                    else:
+                        types, calls = AGENT_TYPE_IN_CODE.findall(raw), raw.count("Agent(") + raw.count("Task(")
+                        writer = (writer or len(types) < calls or any(t not in READ_ONLY_AGENTS for t in types)
+                                  or bool(UNNAMED_WRITE.search(str(inp.get("code", "")))) or bool(BULK_SHELL.search(raw)))
                 if name in ("Write", "Edit", "MultiEdit") and not path.lower().endswith(DOCS):
                     n = lines(inp.get("content")) if name == "Write" else sum(
                         lines(e.get("old_string")) + lines(e.get("new_string")) for e in (inp.get("edits") or [inp]))
@@ -196,12 +219,15 @@ try:
     in_transcript, all_seen = set(per_file), True  # all_seen: every edit of the turn is a Write/Edit the transcript shows
     if flow and since is not None and trees(data.get("cwd")):
         try:
+            heard = " ".join(said)
+            def keep(p):  # a file no input of the turn names, with no writing subagent: another session's in the same work tree
+                return p in in_transcript or writer or os.path.basename(p).lower() in heard
             changes, complete, seen = {}, True, set()
             for d in trees(data.get("cwd")):  # cwd and the project dir; one scan when they share a work tree
                 top = toplevel(d)
                 if top and key(top) not in seen:
                     seen.add(key(top))
-                    found, whole = git_changes(d, since - 1)
+                    found, whole = git_changes(d, since - 1, keep)
                     changes.update(found)
                     complete = complete and whole
             all_seen = complete and all(path in in_transcript for path in changes)
