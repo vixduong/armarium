@@ -67,7 +67,7 @@ Main = coordinator: integrates + verifies. Agents pin `model`+`effort`; changing
 - **Wait**: next step needs the result → run the agent in the foreground. In a REPL, `tools.Agent` returns at launch (`async_launched`): end the script and `Poll`; the report arrives as an agent message. `ScheduleWakeup` belongs to `/loop` only.
 - **Prompt**: self-contained, <500 tok: goal + named files/symbols + constraint + acceptance check + return format. A diff goes in as a range the agent runs (`git diff <base> <sha>`; uncommitted work → the SHA `python3 -I ~/.claude/bin/snapshot.py` (Windows: `python`) prints, so later edits leave the range fixed), never pasted: output hooks shorten pasted text. A claim resting on a web page → save the page to the scratchpad and name its path: `reviewer` and `oracle` have no web tool.
 - **Pick** by description: `explorer` over `Explore`; `Plan` = steps, `oracle` = decisions (~once per run, own Fable limit).
-- **Reviewer effort**, on every `reviewer` call, a subagent's included: main session on opus or fable above medium → pass its `effort`; otherwise → the default (opus / medium). Hard to undo (auth/permission, secrets, money, migration), or a review missed a bug → one level above that.
+- **Effort** of every `reviewer` and `oracle` call, a subagent's included: main session on opus or fable above medium → pass its `effort`; otherwise → the agent's default. `reviewer`: hard to undo (auth/permission, secrets, money, migration), or a review missed a bug → one level above that.
 - **Report = claim**: check the diff, re-run cited evidence, confirm the acceptance check passed.
 
 ## Replies
