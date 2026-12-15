@@ -339,5 +339,36 @@ if p.returncode != 0 or "reviewer-gate" not in p.stderr: fails += 1; print("FAIL
 # A line that is JSON but no object (a list, a string, a number, null) is skipped, and the turn's edits are still counted
 r = run([asst(FLOW, write("/r/index.html", 250)), [1, 2], "x", 3, None, asst(text("done"))])
 if not blocked(r): fails += 1; print("FAIL a JSON line that is no object ends the hook", str(r)[:200])
+# Issue #60: a Write over an existing file counts the lines its result's patch changed, not the whole file.
+def wrote(tid, path, n, changed=None, kind="update"):
+    """A Write of n lines and its result: an update whose patch changes `changed` lines (None: no patch), a create, or an error."""
+    half = (changed or 0) // 2
+    patch = [{"oldStart": 1, "oldLines": half + 1, "newStart": 1, "newLines": (changed or 0) - half + 1,
+              "lines": [" same"] + ["-old"] * half + ["+new"] * ((changed or 0) - half)}] if changed else []
+    res = "Error: the file changed since it was read" if kind == "error" else {"type": kind, "filePath": path, "content": "", "structuredPatch": patch}
+    block = {"type": "tool_result", "tool_use_id": tid, "content": "ok", **({"is_error": True} if kind == "error" else {})}
+    return [asst(FLOW, dict(write(path, n), id=tid)), {"type": "user", "message": {"role": "user", "content": [block]}, "toolUseResult": res}]
+DONE = [asst(text("done"))]
+r = run(wrote("t1", "/r/big.py", 500, 6) + DONE)
+if blocked(r) or r[0] != 0: fails += 1; print("FAIL #60 a 6-line change written as a 500-line file is Small: %s" % (r,))
+r = run(wrote("t1", "/r/big.py", 500, 200) + DONE)
+if not blocked(r) or "200 lines" not in r[1].get("reason", ""): fails += 1; print("FAIL #60 a 200-line patch counts 200, not the file's 500: %s" % (r,))
+r = run(wrote("repl_1", "/r/a_test.py", 539, 20) + wrote("repl_2", "/r/b_test.py", 318, 12) + DONE)
+if blocked(r) or r[0] != 0: fails += 1; print("FAIL #60 two test files rewritten from a REPL with 32 changed lines are Small: %s" % (r,))
+for label, recs in (("an update with no patch", wrote("t1", "/r/big.py", 500)), ("a create", wrote("t1", "/r/big.py", 500, kind="create")),
+                    ("a Write that failed", wrote("t1", "/r/big.py", 500, kind="error"))):
+    r = run(recs + DONE)
+    if not blocked(r) or "500 lines" not in r[1].get("reason", ""): fails += 1; print("FAIL #60 %s counts the whole content: %s" % (label, r))
+w = wrote("t9", "/r/big.py", 500, 6)  # a result that arrives after the next prompt belongs to no Write of the new turn
+r = run([w[0], prompt("next"), w[1], asst(FLOW, write("/r/index.html", 250))] + DONE)
+if not blocked(r) or "250 lines" not in r[1].get("reason", ""): fails += 1; print("FAIL #60 a late result leaves the new turn's count alone: %s" % (r,))
+with tempfile.TemporaryDirectory() as base:  # a second repo's Write is added up after the loop: the patch counts there too
+    repo, other = os.path.join(base, "a"), os.path.join(base, "b")
+    for d in (repo, other): os.makedirs(d); git(d, "init", "-q")
+    git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base")
+    r = run([prompt("go", T0)] + wrote("t1", os.path.join(other, "a.js"), 500, 6) + DONE, cwd=repo)
+    if blocked(r) or r[0] != 0: fails += 1; print("FAIL #60 a small patch in a second repo is Small: %s" % (r,))
+    r = run([prompt("go", T0)] + wrote("t1", os.path.join(other, "a.js"), 500, 200) + DONE, cwd=repo)
+    if not blocked(r) or "200 lines" not in r[1].get("reason", ""): fails += 1; print("FAIL #60 a 200-line patch in a second repo counts 200: %s" % (r,))
 print("ok" if not fails else "%d failed" % fails)
 sys.exit(1 if fails else 0)

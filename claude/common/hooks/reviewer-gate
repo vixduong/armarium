@@ -9,6 +9,8 @@
 # prompt (REPL write()/edit(), subagents, Bash), each file counted once at its larger figure. A transcript path outside those
 # trees counts when its directory lies in another git work tree (a second repo); in none (scratchpad, /tmp) it does not (#26).
 # Paths are resolved through symlinks first, so a Write through a link into a repo (the ~/.claude entries) counts.
+# A Write over an existing file counts the + and - lines of its result's structuredPatch, not the whole content (issue #60);
+# with no patch (a new file, a failed Write, a result after the next prompt) the whole content counts, so the count errs high.
 # shortcut: git counts a file's whole diff against HEAD and skips deletions, so earlier uncommitted edits to a file
 # touched this turn count too; snapshot numstat at UserPromptSubmit if that over-blocks.
 # A file only git sees counts when the turn's REPL code, shell commands or agent prompts name its file name, or the turn
@@ -42,6 +44,7 @@ BULK_SHELL = re.compile(r"""\bsed\b[^|;&\n]*\s(?:-\w*i|--in-place)|\bperl\b[^|;&
                         r"""|\bgit\s+checkout\b[^|;&\n]*\s--(?:\s|$)|\bpatch\s+-|\b(?:prettier|gofmt|black|cargo\s+fmt|go\s+fmt|ruff\s+format)\b|\bcp\s+-\w*[rR]|\bunzip\b|\btar\s+-?\w*x|spotless:apply""")
 
 def lines(s): return len(str(s or "").splitlines())
+def patch_lines(hunks): return sum(str(l)[:1] in ("+", "-") for h in hunks if isinstance(h, dict) for l in h.get("lines") or [])  # of a Write result's structuredPatch
 
 def key(p): return os.path.normcase(os.path.realpath(p))  # git and transcript agree (macOS /private/var, Windows slashes)
 
@@ -139,6 +142,7 @@ try:
     outside, reviews = [], 0  # this turn's Write/Edit paths outside the roots: (path, lines, reviews before it); looked up after the loop
     sec_reviewer = sec_skill = False  # step 8: `git rev-parse origin/HEAD` succeeds → `security-review`, not a security-only reviewer
     said, writer = [], False  # the turn's REPL code, shell commands and agent prompts; whether it launched a subagent that can write
+    counted = {}  # this turn's Write calls by tool_use id: ([path, lines, reviews before it], outside the roots?), until the result shows its patch (issue #60)
     with open(data.get("transcript_path") or "", encoding="utf-8") as f:
         for line in f:
             try:
@@ -149,6 +153,15 @@ try:
                 continue
             content = (r.get("message") or {}).get("content")
             if r.get("type") == "user":
+                res = r.get("toolUseResult")
+                if isinstance(res, dict) and res.get("type") == "update" and isinstance(res.get("structuredPatch"), list) and isinstance(content, list):
+                    changed = patch_lines(res["structuredPatch"])
+                    for b in content:
+                        hit = counted.pop(b.get("tool_use_id"), None) if changed and isinstance(b, dict) and b.get("tool_use_id") else None
+                        if hit and hit[1]:
+                            hit[0][1] = changed  # an outside path: added up after the loop
+                        elif hit and hit[0][0] in per_file:
+                            per_file[hit[0][0]] += changed - hit[0][1]
                 typed = isinstance(content, str) or (isinstance(content, list) and not any(
                     isinstance(b, dict) and b.get("type") == "tool_result" for b in content))  # list: text + image
                 if typed and not r.get("isMeta") and (r.get("origin") or {}).get("kind", "human") == "human":
@@ -157,6 +170,7 @@ try:
                     outside, reviews = [], 0
                     sec_reviewer = sec_skill = False
                     said, writer = [], False
+                    counted = {}
                     try:
                         since = datetime.fromisoformat(r["timestamp"].replace("Z", "+00:00")).timestamp()
                     except (KeyError, ValueError, AttributeError):
@@ -190,8 +204,11 @@ try:
                     n = lines(inp.get("content")) if name == "Write" else sum(
                         lines(e.get("old_string")) + lines(e.get("new_string")) for e in (inp.get("edits") or [inp]))
                     path = key(os.path.join(data.get("cwd") or "", path)) if path else path
-                    if path and not inside(roots, path):
-                        outside.append((path, n, reviews))
+                    rec, out = [path, n, reviews], bool(path) and not inside(roots, path)
+                    if name == "Write" and b.get("id"):
+                        counted[b["id"]] = (rec, out)
+                    if out:
+                        outside.append(rec)
                         continue
                     per_file[path] = per_file.get(path, 0) + n
                 elif name in ("Agent", "Task") and inp.get("subagent_type") == "reviewer":
