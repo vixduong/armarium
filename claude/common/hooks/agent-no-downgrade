@@ -2,12 +2,15 @@
 # PreToolUse Agent gate: a per-call `model` may raise an agent's tier, never lower it, except the drops that
 # agent-tuning.md lists in its "Drop when" column. Agents whose default model is unknown (no frontmatter
 # file, `inherit`) pass. Reason: a review handed to a cheap model shows up only as the bug it missed.
+# It also holds a `reviewer` call at the calling session's effort when that session runs on opus or fable above medium
+# (CLAUDE.md, ## Subagents, Reviewer effort). A transcript or an effort value it cannot read lets the call through.
 # Self-test: python3 -I ~/.claude/hooks/test_agent_no_downgrade.py
 import json, os, re, sys
 
 RANK = {"haiku": 0, "sonnet": 1, "opus": 2, "fable": 3}
 # agent -> tiers it may drop to (agent-tuning.md "Drop when"); keep in step with that file
 ALLOWED_DROPS = {"worker": {"haiku"}, "oracle": {"opus", "sonnet"}}
+EFFORT = ["low", "medium", "high", "xhigh", "max"]
 
 
 def tier(name):
@@ -18,6 +21,35 @@ def tier(name):
     return None
 
 
+def level(v):
+    return v.strip().lower() if isinstance(v, str) else v
+
+
+def caller(path):
+    """(model tier, effort) of the transcript's last assistant entry that is not `<synthetic>`, or None."""
+    last = None
+    if not isinstance(path, str):  # open() takes an int as a file descriptor
+        return None
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if '"assistant"' not in line:
+                    continue
+                try:
+                    d = json.loads(line)
+                except (ValueError, RecursionError):
+                    continue
+                if not isinstance(d, dict) or d.get("type") != "assistant":
+                    continue
+                msg = d.get("message")
+                model = msg.get("model") if isinstance(msg, dict) else None
+                if isinstance(model, str) and model != "<synthetic>":
+                    last = (tier(model), level(d.get("effort")))
+    except (OSError, ValueError):  # ValueError: a path open() rejects, such as one with a NUL byte
+        return None
+    return last
+
+
 try:
     data = json.load(sys.stdin)
 except Exception:
@@ -26,7 +58,7 @@ if data.get("tool_name") not in ("Agent", "Task"):  # one tool, two names across
     sys.exit(0)
 inp = data.get("tool_input") or {}
 agent, asked = inp.get("subagent_type") or "", tier(inp.get("model"))
-if not agent or asked is None or not re.match(r"^[\w.-]+$", agent):
+if not agent or not re.match(r"^[\w.-]+$", agent):
     sys.exit(0)
 
 path = os.path.join(os.path.expanduser("~/.claude/agents"), agent + ".md")
@@ -34,13 +66,25 @@ try:
     head = open(path, encoding="utf-8").read(2000)
 except OSError:
     sys.exit(0)
+
 m = re.search(r"^model:\s*(\S+)", head, re.M)
 default = tier(m.group(1)) if m else None
-if default is None or RANK[asked] >= RANK[default] or asked in ALLOWED_DROPS.get(agent, set()):
-    sys.exit(0)
+if asked is not None and default is not None and RANK[asked] < RANK[default] and asked not in ALLOWED_DROPS.get(agent, set()):
+    sys.stderr.write(
+        "BLOCKED: `%s` runs on %s by default; a per-call model may only go up (agent-tuning.md). "
+        "Drop the `model` argument, or raise it if the task is harder.\n" % (agent, default)
+    )
+    sys.exit(2)
 
-sys.stderr.write(
-    "BLOCKED: `%s` runs on %s by default; a per-call model may only go up (agent-tuning.md). "
-    "Drop the `model` argument, or raise it if the task is harder.\n" % (agent, default)
-)
-sys.exit(2)
+if agent == "reviewer":  # after the model check, so a transcript this cannot read never hides a model drop
+    who = caller(data.get("transcript_path"))
+    m = re.search(r"^effort:\s*(\S+)", head, re.M)
+    have = level(inp.get("effort") or (m.group(1) if m else None))  # a call with no effort runs at the frontmatter's
+    if who and who[0] in ("opus", "fable") and who[1] in EFFORT and have in EFFORT \
+            and EFFORT.index(who[1]) > max(EFFORT.index("medium"), EFFORT.index(have)):
+        sys.stderr.write(
+            "BLOCKED: this session runs on %s at effort %s and `reviewer` would run at %s. "
+            "Pass `effort: \"%s\"` (CLAUDE.md, ## Subagents, Reviewer effort).\n" % (who[0], who[1], have, who[1])
+        )
+        sys.exit(2)
+sys.exit(0)
