@@ -208,6 +208,12 @@ CASES = [  # (name, records, active, expect_block)
     ("a fenced ✗ item does not stand for the skill call", [asst(FLOW), asst(text("- ✓ gate green\n```\n- ✗ `tdd`: x\n- ✗ `lean-build`: x\n```"))], False, True),
     ("a Unicode line separator inside a line starts no fence", [asst(RFLOW), asst(text("- ✓ totals reconcile\nsee below" + chr(0x2028) + "```\n- ✗ `reviewer`: not called"))], False, True),
     ("a closed fence before a real Exit leaves it read", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("Ran:\n```bash\nmake test\n```\n- ✓ gate green: bin/check"))], False, False),
+    ("a quoted marker inside a fence does not close it: the ✗ reviewer item after it is read", [asst(RFLOW), asst(text("- ✓ totals reconcile\n```markdown\n> ```\nx\n```\n- ✗ `reviewer`: not called"))], False, True),
+    ("an Exit in a quote inside a fence is no Exit", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("```markdown\n> ```\n> - ✓ gate green\n> ```\n```"))], False, True),
+    ("a prompt line with a marker inside a fence leaves the Exit after it read", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("```pycon\n>>> ```\n```\n- ✓ gate green: bin/check"))], False, False),
+    ("a bullet that opens with a marker and prose hides only itself", [asst(RFLOW), asst(text("- ✓ totals reconcile\n- ``` fences close now\n- ✗ `reviewer`: not called"))], False, True),
+    ("a fence left open in a quote ends with the quote", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("> ```\n> x\n\n- ✓ gate green: bin/check"))], False, False),
+    ("a fence opened on a bullet with its body not indented closes at its marker", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("- ```bash\nmake\n```\n- ✓ gate green: bin/check"))], False, False),
     # issue #68: an item with a bare name before its mark, or a table row, names an exception like the mark-first item
     ("a ✓ item with its name before the mark names an exception", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("- Gate ✓: green except 2 tests"))], False, True),
     ("a ✓ table row names an exception", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("| Item | Result |\n|---|---|\n| Gate | ✓ green except 2 tests |"))], False, True),

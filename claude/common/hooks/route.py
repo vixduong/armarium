@@ -55,14 +55,17 @@ def exit_ids(name, path=RULES):
 def outside_fences(text):
     """The lines of text outside ``` and ~~~ fences: a Flow line shown as an example is not the reply's own. An unclosed fence runs to the end.
     As in CommonMark, a fence closes on its own character, at least as many, with nothing after; a ``` line with a later backtick is a code span."""
-    fence = ""
+    fence, depth, inner = "", 0, 0  # the open fence's marker, its quote depth, the column its list item's content starts at
     for ln in re.split(r"\r\n|\r|\n", text):  # splitlines() also breaks at the Unicode line separators
-        m = re.match(r"[\s>]*((?:[-*+]|\d{1,9}[.)])\s+)?(`{3,}(?=[^`]*$)|~{3,})(.*)", ln)  # in a quote or on a list line too
+        pre, item, mark, rest = re.match(r"([\s>]*)((?:[-*+]|\d{1,9}[.)])\s+)?(?:(`{3,}(?=[^`]*$)|~{3,})(.*))?", ln).groups()
+        quotes = pre.count(">")
+        if quotes < depth or (item and len(pre) < inner):  # the quote ended, or the list's next item began: so did a fence opened in it
+            fence, depth, inner = "", 0, 0
         if fence:
-            if m and not m.group(1) and m.group(2).startswith(fence) and not m.group(3).strip():
-                fence = ""
-        elif m:
-            fence = m.group(2)
+            if mark and not item and quotes == depth and mark.startswith(fence) and not rest.strip():
+                fence, depth, inner = "", 0, 0
+        elif mark:
+            fence, depth, inner = mark, quotes, len(pre + item) if item else 0
         else:
             yield ln
 
