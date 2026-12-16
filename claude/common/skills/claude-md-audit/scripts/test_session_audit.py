@@ -1,0 +1,330 @@
+"""Self-test for session_audit.py: python3 -I test_session_audit.py
+Builds a tiny transcript (main + one subagent) in a temp dir and checks the context, cost-mix,
+plugin, Code Mode and loaded-file facts the script reports."""
+import json, os, subprocess, sys, tempfile
+sys.stdout.reconfigure(encoding="utf-8")  # the checks print ✓; a cp1252 console on Windows cannot
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPT = os.path.join(HERE, 'session_audit.py')
+FOLD = 'ctx_search({queries:["x"], source:"s1"}) searches the whole ' 'output (5000 B).'  # split: write-fold-guard refuses the whole phrase
+STORED = 'The full output (5758 B) is stored as s3b; above is the ' 'best-matching part.'  # context-mode's Read fold
+
+
+def asst(req, model, tool, tid, cr=0, cw=0, inp=0, out=0):
+    return {'type': 'assistant', 'requestId': req, 'timestamp': '2026-11-23T10:00:00Z',
+            'message': {'model': model, 'usage': {'input_tokens': inp, 'output_tokens': out,
+                        'cache_read_input_tokens': cr, 'cache_creation_input_tokens': cw},
+                        'content': [{'type': 'tool_use', 'id': tid, 'name': tool, 'input': {}}]}}
+
+
+def result(tid, text):
+    return {'type': 'user', 'message': {'content': [{'type': 'tool_result', 'tool_use_id': tid, 'content': text}]}}
+
+
+def att(a):
+    return {'type': 'attachment', 'attachment': a}
+
+
+d = tempfile.mkdtemp()
+main = os.path.join(d, 'abc.jsonl')
+os.makedirs(os.path.join(d, 'abc', 'subagents'))
+sub = os.path.join(d, 'abc', 'subagents', 'agent-1.jsonl')
+rows = [
+    att({'type': 'instructions', 'files': [{'path': '/u/.claude/CLAUDE.md', 'type': 'User', 'content': 'x' * 100},
+                                           {'path': '/u/.nvm/CLAUDE.md', 'type': 'Project', 'content': 'y' * 50}]}),
+    att({'type': 'hook_system_message', 'hookName': 'SessionStart:startup',
+         'content': 'codebase-memory-mcp: no CBM daemon is running, so graph augmentation is skipped.'}),
+    asst('r1', 'claude-opus-5-5', 'REPL', 't1', cr=30000, cw=7000, inp=10, out=100),
+    result('t1', FOLD),
+    asst('r2', 'claude-opus-5-5', 'Poll', 't2', cr=40000, inp=5, out=10),
+    asst('r3', 'claude-opus-5-5', 'mcp__plugin_context-mode_context-mode__ctx_search', 't3', cr=50000),
+    asst('r4', 'claude-opus-5-5', 'mcp__codebase-memory-mcp__search_graph', 't4', cr=45000),
+]
+open(main, 'w').write('\n'.join(json.dumps(r) for r in rows) + '\n')
+advised = asst('s3', 'claude-sonnet-5-5', 'Bash', 'b3', cr=22000)
+advised['message']['usage']['iterations'] = [  # an advisor call: billed at its own model, absent from the top-level usage
+    {'type': 'message', 'cache_read_input_tokens': 22000},
+    {'type': 'advisor_message', 'model': 'claude-opus-5-5', 'input_tokens': 1_000_000, 'output_tokens': 0},
+    {'type': 'advisor_message', 'model': 'claude-unknown-9', 'input_tokens': 5}, {'type': 'advisor_message', 'model': 'claude-unknown-9'}]
+srows = [asst('s1', 'claude-sonnet-5-5', 'Bash', 'b1', cr=20000), result('b1', FOLD),
+         asst('s2', 'claude-sonnet-5-5', 'Bash', 'b2', cr=21000), result('b2', STORED), advised]
+open(sub, 'w').write('\n'.join(json.dumps(r) for r in srows) + '\n')
+json.dump({'agentType': 'worker', 'description': 'fix it'}, open(sub[:-6] + '.meta.json', 'w'))
+
+fails = 0
+def check(name, ok, detail=''):
+    global fails
+    fails += not ok
+    print(('ok   ' if ok else 'FAIL ') + name, str(detail)[:120])
+
+p = subprocess.run([sys.executable, '-I', SCRIPT, main, '--json'], capture_output=True, text=True)
+check('json run exits 0', p.returncode == 0, p.stderr)
+data = json.loads(p.stdout) if p.returncode == 0 else {'agents': [[0, 0, {}], [0, 0, {}]], 'main': {}}
+m, s = data['agents'][0][2], data['agents'][1][2]
+check('main first-request context', m.get('ctx0') == 37010, m.get('ctx0'))
+check('main peak context', m.get('peak') == 50000, m.get('peak'))
+check('main poll-only requests', m.get('poll_only') == 1, m.get('poll_only'))
+check('main REPL calls', m.get('repl') == 1, m.get('repl'))
+check('main plugin calls', m.get('plugin_calls') == {'context-mode': 1, 'cbm': 1}, m.get('plugin_calls'))
+check('main folds', m.get('folds') == 1, m.get('folds'))
+check('no repl_ call: repl_folds and repl_denials are 0', (m.get('repl_folds'), m.get('repl_denials'), s.get('repl_folds'), s.get('repl_denials')) == (0, 0, 0, 0),
+      (m.get('repl_folds'), m.get('repl_denials'), s.get('repl_folds'), s.get('repl_denials')))
+parts = m.get('usd_parts') or {}
+check('cost parts add up', parts and abs(sum(parts.values()) - m.get('usd', -1)) < 0.011, parts)
+check('subagent folds (a ctx_search pointer, a stored-output notice), no plugin calls', s.get('folds') == 2 and s.get('plugin_calls') == {}, (s.get('folds'), s.get('plugin_calls')))
+check('subagent first-request context', s.get('ctx0') == 20000, s.get('ctx0'))
+check('advisor calls priced at their own model', s.get('advisor_usd') == 4.0, s.get('advisor_usd'))
+check('advisor tokens and model are counted', s.get('tokens', {}).get('input_tokens') == 1_000_005 and s.get('models', {}).get('opus-5-5') == 1, (s.get('tokens'), s.get('models')))
+check('an unpriced advisor model is reported once', p.stderr.count('claude-unknown-9') == 1, p.stderr[-300:])
+check('advisor cost counts in the agent total', abs(s.get('usd', 0) - 4.01) < 0.001, s.get('usd'))
+loaded = [f[0] for f in data['main'].get('loaded', [])]
+check('loaded instruction files', '/u/.nvm/CLAUDE.md' in loaded and '/u/.claude/CLAUDE.md' in loaded, loaded)
+hm = data['main'].get('hook_messages', {})
+check('hook system messages', any('no CBM daemon' in k for k in hm), hm)
+
+p = subprocess.run([sys.executable, '-I', SCRIPT, main], capture_output=True, text=True)
+check('text run exits 0', p.returncode == 0, p.stderr)
+check('text shows loaded files and fold follow-up', '/u/.nvm/CLAUDE.md' in p.stdout and 'folds' in p.stdout, p.stdout[-300:])
+check('text table has the repl_folds and repl_denials columns', 'repl_folds' in p.stdout and 'repl_denials' in p.stdout, p.stdout[-400:])
+
+# Code Mode's nested calls (ids starting repl_): one folded Bash result (also in toolUseResult), one denied Read, one folded
+# non-repl result, and the REPL event that copies the first result. Each repl_ call counts once, on its first or its repeated
+# user line. A real transcript marks a nested call's assistant line model '<synthetic>' (no usage), and a denial is an is_error
+# result: a successful Read that only quotes the denial text, or a denied Bash, is not a Read denial.
+DENIED = 'Error: /x/f.js: Permission denied for Read: context-mode: 22800-byte file, over the one-read limit'
+cm = os.path.join(d, 'cm.jsonl')
+folded = result('repl_1', FOLD)
+folded['toolUseResult'] = FOLD
+denied = result('repl_2', DENIED)
+denied['message']['content'][0]['is_error'] = True
+denied_bash = result('repl_3', DENIED)
+denied_bash['message']['content'][0]['is_error'] = True
+rows = [asst('c1', '<synthetic>', 'Bash', 'repl_1'), folded, asst('c2', '<synthetic>', 'Read', 'repl_2'), denied, denied,
+        asst('c3', 'claude-sonnet-5-5', 'Bash', 'b3'), result('b3', STORED),
+        asst('c4', 'claude-sonnet-5-5', 'REPL', 't4'), result('t4', 'repl_1 -> ' + FOLD),
+        asst('c5', '<synthetic>', 'Bash', 'repl_3'), denied_bash,
+        asst('c6', '<synthetic>', 'Read', 'repl_4'), result('repl_4', 'Permission denied for Read: context-mode: 48566-byte file, over the one-read limit (quoted)')]
+open(cm, 'w').write('\n'.join(json.dumps(r) for r in rows) + '\n')
+p = subprocess.run([sys.executable, '-I', SCRIPT, cm, '--json'], capture_output=True, text=True)
+c = json.loads(p.stdout)['agents'][0][2] if p.returncode == 0 else {}
+check('repl_folds counts a folded repl_ result once, not its REPL event copy or a non-repl fold', c.get('repl_folds') == 1, c.get('repl_folds'))
+check('repl_denials counts a denied repl_ Read once (two user lines), not a denied Bash or a successful Read quoting the text', c.get('repl_denials') == 1, c.get('repl_denials'))
+check('synthetic nested rows add no request', c.get('requests') == 2, c.get('requests'))
+check('folds still counts every folded result', c.get('folds') == 3, c.get('folds'))
+
+# A second transcript: two prompts, a Flow line, a skill before the first write, one real hook block (shown twice, as
+# Code Mode does) beside hook source that only quotes the word, and an Exit list.
+BLOCK = "Permission denied for Bash: PreToolUse:Bash hook error: [~/.claude/hooks/bash-ban-shell-writes]: BLOCKED: 'echo > f' writes a file from Bash."
+
+
+def at(row, ts):
+    row['timestamp'] = '2026-11-23T' + ts + 'Z'
+    return row
+
+
+def says(req, text, ts, model='claude-fable-5-2', **kw):
+    row = at(asst(req, model, 'Read', 'x' + req, **kw), ts)
+    row['message']['content'] = [{'type': 'text', 'text': text}]
+    return row
+
+
+def calls(req, tool, inp, ts, **kw):
+    row = at(asst(req, 'claude-fable-5-2', tool, 'x' + req, **kw), ts)
+    row['message']['content'][0]['input'] = inp
+    return row
+
+
+def prompt(text, ts):
+    return at({'type': 'user', 'origin': {'kind': 'human'}, 'message': {'content': text}}, ts)  # a typed prompt carries this origin
+
+
+def failed(tid, text):
+    row = result(tid, text)
+    row['message']['content'][0]['is_error'] = True
+    return row
+
+
+two = os.path.join(d, 'two.jsonl')
+os.makedirs(os.path.join(d, 'two', 'subagents'))
+rows = [
+    prompt('do the thing', '10:00:00'),
+    says('q1', 'Flow: Code flow (`tdd`)', '10:00:05', cr=1000),
+    calls('q2', 'Skill', {'skill': 'tdd'}, '10:00:10', cr=1000),
+    calls('q3', 'Write', {'file_path': '/repo/a.py'}, '10:00:20', cr=1000),
+    calls('q4', 'Bash', {'command': 'echo > f'}, '10:00:30', cr=1000), failed('xq4', BLOCK),
+    calls('q5', 'REPL', {}, '10:00:40', cr=1000), result('xq5', '- "Bash", refused: "' + BLOCK.replace('>', '&gt;') + '\n"'),  # Code Mode escapes it
+    calls('q6', 'Read', {'file_path': '/repo/hook'}, '10:00:50', cr=1000), result('xq6', 'print("BLOCKED: %s writes a file")\nBLOCK = "' + BLOCK.replace('echo', 'cat') + '"'),  # hook source, and a test file that quotes a block
+    says('q7', 'Done.\n\n## Exit\n\n- ✓ gate green: `bin/check` exit 0', '10:01:00', cr=1000),
+    prompt('commit', '11:30:00'),
+    calls('q8', 'Write', {'file_path': '/repo/b.py'}, '11:30:05', cw=150000),
+    {**prompt('<task-notification>\n<task-id>b1</task-id>', '11:30:07'), 'origin': {'kind': 'task-notification'}},  # not a prompt
+    {**prompt('<local-command-stdout>Set model</local-command-stdout>', '11:30:08'), 'origin': None},  # nor is this
+    calls('q9', 'Read', {'file_path': '/repo/b.py'}, '11:30:10', cr=450000),
+    says('q10', 'Checks so far:\n- ✓ pushed', '11:30:20'),
+    says('q11', '## Exiting early is not a list. No list in the last reply.', '11:30:30'),
+]
+open(two, 'w').write('\n'.join(json.dumps(r) for r in rows) + '\n')
+review = '## Review\n\nNo P0 found.\n- P0-only re-check ran: none\n- HIGH-level summary\n\n**P1. One** a\n- **Finding P1: two**\n**1. HIGH: three**\n**Finding: MEDIUM, four.**'
+sub2 = os.path.join(d, 'two', 'subagents', 'agent-1.jsonl')
+open(sub2, 'w').write(json.dumps(says('v1', review, '10:00:45', model='claude-opus-5-5', cr=19000)) + '\n')
+json.dump({'agentType': 'reviewer', 'description': 'review it'}, open(sub2[:-6] + '.meta.json', 'w'))
+
+p = subprocess.run([sys.executable, '-I', SCRIPT, two, '--json'], capture_output=True, text=True, encoding='utf-8')  # the output holds ✓: Windows would decode it as cp1252
+check('second transcript: json run exits 0', p.returncode == 0, p.stderr)
+data = json.loads(p.stdout) if p.returncode == 0 else {'agents': [[0, 0, {}], [0, 0, {}]], 'main': {}}
+t = data['main'].get('turns') or []
+t = t if len(t) == 2 else [{}, {}]
+check('one turn per prompt', len(data['main'].get('turns') or []) == 2, data['main'].get('turns'))
+check('Flow line before the first tool call, per turn', t[0].get('flow_first') is True and t[1].get('flow_first') is False, (t[0].get('flow_first'), t[1].get('flow_first')))
+check('skill called before the first write', t[0].get('skills_before_write') == ['tdd'] and t[0].get('writes') == 1 and t[1].get('skills_before_write') == [], t)
+check('turn cost: a cold write plus a read', abs(t[1].get('usd', 0) - 1.59) < 0.005, t[1].get('usd'))
+check('a turn keeps its Exit list', '✓ gate green' in (t[0].get('exit') or '') and not t[1].get('exit'), (t[0].get('exit'), t[1].get('exit')))
+m = data['agents'][0][2]
+bands = m.get('bands') or {}
+check('requests and cost per context band', bands.get('400-600k', [0])[0] == 1 and bands.get('<200k', [0])[0] == 10, bands)
+check('turn costs add up to the agent cost', abs(sum(x.get('usd', 0) for x in t) - m.get('usd', -1)) < 0.011, (t[0].get('usd'), t[1].get('usd'), m.get('usd')))
+check('no cold cache write report in the json', 'cold' not in m, m.get('cold'))
+blocks = data['main'].get('blocks') or []
+check('one real hook block, counted once', len(blocks) == 1 and 'echo > f' in blocks[0] and data['main'].get('events', {}).get('hook_block') == 1, (blocks, data['main'].get('events')))
+check('severity counts from a subagent final message', data['agents'][1][2].get('sev') == {'P1': 2, 'HIGH': 1, 'MEDIUM': 1}, data['agents'][1][2].get('sev'))
+
+p = subprocess.run([sys.executable, '-I', SCRIPT, two, '--turns', '--exits'], capture_output=True, text=True, encoding='utf-8')
+check('--turns prints a row per prompt', p.returncode == 0 and '1.59' in p.stdout and 'commit' in p.stdout, p.stdout[-400:] + p.stderr[-200:])
+check('--exits prints the Exit lists', '✓ gate green' in p.stdout, p.stdout[-300:])
+
+# A third transcript: one compaction. The files read before it, its summary, and what the next 20 tool calls read again.
+three = os.path.join(d, 'three.jsonl')
+rows = [
+    prompt('long task', '10:00:00'),
+    calls('k1', 'Read', {'file_path': '/repo/a.py'}, '10:00:10', cr=1000),
+    calls('k2', 'Read', {'file_path': '/repo/b.py'}, '10:00:20', cr=1000),
+    at({'type': 'system', 'subtype': 'compact_boundary', 'compactMetadata': {'trigger': 'auto', 'preTokens': 370000, 'postTokens': 50000}}, '10:02:00'),
+    {'type': 'user', 'isCompactSummary': True, 'message': {'content': 'S' * 1234}},
+    calls('k3', 'Read', {'file_path': '\\Repo\\a.py'}, '10:02:10', cr=1000),  # the same file, as Windows spells it
+    calls('k3', 'Read', {'file_path': '/repo/a.py'}, '10:02:10', cr=1000),  # a nested call is written twice: one call
+    calls('k4', 'Read', {'file_path': '/repo/c.py'}, '10:02:20', cr=1000),  # a first read is not a re-read
+] + [calls('p%d' % i, 'Poll', {}, '10:03:00', cr=1000) for i in range(18)] + [
+    calls('k5', 'Read', {'file_path': '/repo/b.py'}, '10:04:00', cr=1000),  # call 21 after the boundary: outside the window
+]
+open(three, 'w').write('\n'.join(json.dumps(r) for r in rows) + '\n')
+p = subprocess.run([sys.executable, '-I', SCRIPT, three, '--json'], capture_output=True, text=True, encoding='utf-8')
+comp = json.loads(p.stdout)['main'].get('compactions') if p.returncode == 0 else p.stderr[-200:]
+check('a compaction: its tokens, summary size and the files read again in the next 20 tool calls',
+      comp == [{'at': '11-23 10:02', 'trigger': 'auto', 'pre': 370000, 'post': 50000, 'summary_chars': 1234, 'calls': 20, 'reads': 2, 'reread': 1, 'named': 0, 'copied': False}], comp)
+check('no compaction: an empty list', data['main'].get('compactions') == [], data['main'].get('compactions'))
+p = subprocess.run([sys.executable, '-I', SCRIPT, three], capture_output=True, text=True, encoding='utf-8')
+check('text run prints the compaction row', 'compaction main 11-23 10:02 auto: 370k -> 50k tokens, summary 1234 chars; next 20 calls: 2 Read, 1 of a file read before it' in p.stdout, p.stdout[-300:])
+
+# A fourth transcript: what a row must not count, drop or hide. A fork copied its first boundary from session 'old'; its subagent compacts too.
+four = os.path.join(d, 'four.jsonl')
+os.makedirs(os.path.join(d, 'four', 'subagents'))
+BOUNDARY = {'type': 'system', 'subtype': 'compact_boundary', 'compactMetadata': {'trigger': 'auto', 'preTokens': 300000, 'postTokens': 40000}}
+rows = [dict(r, sessionId='old') for r in [
+    calls('m1', 'Read', {'file_path': 'C:\\Repo\\a.py'}, '10:00:10'),
+    calls('m2', 'Read', {}, '10:00:20'),
+    calls('m0', 'Read', {'file_path': '/x/app/(site)/page one.tsx'}, '10:00:30'),
+    at(dict(BOUNDARY), '10:02:00'),
+    {'type': 'user', 'isCompactSummary': True, 'message': {'content': ['ab', {'type': 'text', 'text': 'cde'}]}},  # a list that holds a bare string beside a text block
+]] + [dict(r, sessionId='new') for r in [
+    calls('m3', 'Read', {}, '10:02:10'),  # a Read with no file_path is not a re-read of the one before the boundary
+    calls('m4', 'Bash', {'command': 'sed -n 1,5p c:/repo/a.py'}, '10:02:20'),  # a read Bash made
+    calls('m5', 'REPL', {'code': "await file('C:\\\\Repo\\\\a.py').text()"}, '10:02:30'),  # JS source doubles the backslash
+    calls('m6', 'Bash', {'command': 'ls'}, '10:02:40'),
+    calls('m7', 'Bash', {'command': 'cat c:/repo/a.py.bak /x/c:/repo/a.py'}, '10:02:50'),  # two other files whose paths hold the path of the first
+    calls('m8', 'Bash', {'command': "wc -l '/x/app/(site)/page one.tsx'"}, '10:02:55'),  # a path that holds a space and parentheses
+    calls('m9', 'Bash', {'command': 'echo done with c:/repo/a.py.'}, '10:02:58'),  # a full stop after the path
+    at(dict(BOUNDARY), '10:05:00'),
+]]
+open(four, 'w').write('\n'.join(json.dumps(r) for r in rows) + '\n')
+srows = [dict(r, sessionId='new') for r in [  # a subagent's records carry its parent's session id
+    calls('s1', 'Read', {'file_path': '/repo/a.py'}, '10:00:10'), at(dict(BOUNDARY), '10:01:00'), calls('s2', 'Read', {'file_path': '/repo/a.py'}, '10:01:10')]]
+open(os.path.join(d, 'four', 'subagents', 'agent-1.jsonl'), 'w').write('\n'.join(json.dumps(r) for r in srows) + '\n')
+json.dump({'agentType': 'worker', 'description': 'long one'}, open(os.path.join(d, 'four', 'subagents', 'agent-1.meta.json'), 'w'))
+p = subprocess.run([sys.executable, '-I', SCRIPT, four, '--json'], capture_output=True, text=True, encoding='utf-8')
+got = json.loads(p.stdout) if p.returncode == 0 else {'main': {'compactions': p.stderr[-200:]}, 'agents': [0, [0, 0, {}]]}
+row = {'trigger': 'auto', 'pre': 300000, 'post': 40000}
+check('a compaction row: no path is no re-read, Bash and REPL calls that name the file, a copied boundary, a bare string in a summary list, a longer path that holds its path',
+      got['main']['compactions'] == [dict(row, at='11-23 10:02', summary_chars=5, calls=7, reads=1, reread=0, named=4, copied=True),
+                                     dict(row, at='11-23 10:05', summary_chars=0, calls=0, reads=0, reread=0, named=0, copied=False)], got['main']['compactions'])
+check("a subagent's compaction is in its row", got['agents'][1][2].get('compactions') == [dict(row, at='11-23 10:01', summary_chars=0, calls=1, reads=1, reread=1, named=0, copied=False)],
+      got['agents'][1][2].get('compactions'))
+p = subprocess.run([sys.executable, '-I', SCRIPT, four], capture_output=True, text=True, encoding='utf-8')
+check('text run: the copied boundary is marked and the subagent has its line',
+      '4 other calls name one (copied from another session)' in p.stdout and 'compaction worker 11-23 10:01' in p.stdout, p.stdout[-500:] + p.stderr[-200:])
+p = subprocess.run([sys.executable, '-I', SCRIPT, two], capture_output=True, text=True, encoding='utf-8')
+check('default text: distinct hook blocks, bands, no Exit lists', 'hook blocks: 1' in p.stdout and '400-600k' in p.stdout and '✓ gate green' not in p.stdout, p.stdout[-400:])
+check('default text: no cold cache write lines', 'cold cache write' not in p.stdout, p.stdout[-400:])
+# Skill bodies (--skills). A body is a main-thread user text that starts 'Base directory for this skill:'. Three calls of one
+# skill with two argument strings leave two bodies and a note; after a compaction one more body; a skill the user typed has a
+# body and no call; a call nested in a REPL script counts; a tool result that quotes the opening is no body; a subagent's body
+# is left out of the table and named.
+def body(skill_dir, n, tid=None):
+    row = {'type': 'user', 'isMeta': True, 'message': {'content': [{'type': 'text', 'text': 'Base directory for this skill: ' + skill_dir + '\n\n' + 'x' * n}]}}
+    if tid:
+        row['sourceToolUseID'] = tid
+    return row
+
+
+H = '/u/.claude/plugins/cache/humanizer/humanizer/4.0.0'
+OPEN = len('Base directory for this skill: ' + H + '\n\n')
+nested = at(asst('k6', '<synthetic>', 'Skill', 'repl_9'), '09:32:00')
+nested['message']['content'][0]['input'] = {'skill': 'tdd'}
+sk = os.path.join(d, 'sk.jsonl')
+os.makedirs(os.path.join(d, 'sk', 'subagents'))
+rows = [
+    prompt('write three texts', '09:00:00'),
+    calls('k1', 'Skill', {'skill': 'humanizer:humanizer', 'args': 'email'}, '09:00:05'), body(H, 1000, 'xk1'),
+    calls('k2', 'Skill', {'skill': 'humanizer:humanizer', 'args': 'short'}, '09:00:10'), body(H, 1000, 'xk2'),
+    calls('k3', 'Skill', {'skill': 'humanizer:humanizer', 'args': 'short'}, '09:00:15'), result('xk3', 'Skill humanizer: already loaded above; instructions unchanged'),
+    calls('k4', 'Read', {'file_path': '/repo/t.jsonl'}, '09:00:20'), result('xk4', 'Base directory for this skill: ' + H + ' (quoted)'),
+    {'type': 'system', 'subtype': 'compact_boundary', 'timestamp': '2026-11-23T09:30:00Z'},
+    calls('k5', 'Skill', {'skill': 'humanizer:humanizer'}, '09:31:00'), body(H, 500, 'xk5'),
+    body('/u/.claude/skills/grilling', 200),
+    nested, body('/u/.claude/skills/tdd', 300, 'repl_9'),
+]
+open(sk, 'w').write('\n'.join(json.dumps(r) for r in rows) + '\n')
+sub3 = os.path.join(d, 'sk', 'subagents', 'agent-1.jsonl')
+open(sub3, 'w').write(json.dumps(body(H, 700)) + '\n')
+json.dump({'agentType': 'general-purpose', 'description': 'rewrite it'}, open(sub3[:-6] + '.meta.json', 'w'))
+
+p = subprocess.run([sys.executable, '-I', SCRIPT, sk, '--json'], capture_output=True, text=True, encoding='utf-8')
+check('skills transcript: json run exits 0', p.returncode == 0, p.stderr)
+mt = json.loads(p.stdout)['main'] if p.returncode == 0 else {}
+sb = mt.get('skill_bodies') or {}
+check('skill bodies: calls, bodies and characters of a skill loaded three times',
+      {k: sb.get('humanizer', {}).get(k) for k in ('calls', 'bodies', 'chars')} == {'calls': 4, 'bodies': 3, 'chars': 3 * OPEN + 2500}, sb.get('humanizer'))
+check('skill bodies: copies after the first, and how many of them follow a compaction',
+      (sb.get('humanizer', {}).get('copies'), sb.get('humanizer', {}).get('after_compact')) == (2, 1), sb.get('humanizer'))
+check('skill bodies: a typed skill has a body and no call', (sb.get('grilling', {}).get('calls'), sb.get('grilling', {}).get('bodies'), sb.get('grilling', {}).get('copies')) == (0, 1, 0), sb.get('grilling'))
+check('skill bodies: a call nested in a REPL script counts', (sb.get('tdd', {}).get('calls'), sb.get('tdd', {}).get('bodies')) == (1, 1), sb.get('tdd'))
+check('skill bodies: a tool result that quotes the opening adds no skill', sorted(sb) == ['grilling', 'humanizer', 'tdd'], sorted(sb))
+check('skill bodies: a subagent body is named apart', mt.get('subagent_bodies') == {'humanizer': 1}, mt.get('subagent_bodies'))
+p = subprocess.run([sys.executable, '-I', SCRIPT, sk, '--skills'], capture_output=True, text=True, encoding='utf-8')
+row = next((l.split() for l in p.stdout.splitlines() if l.split()[:1] == ['humanizer']), [])
+check('--skills prints one row per skill: calls, bodies, characters, copies, after a compaction', row == ['humanizer', '4', '3', str(3 * OPEN + 2500), '2', '1'], row or p.stdout[-300:] + p.stderr[-200:])
+check('--skills names the subagent bodies it leaves out', 'subagent' in p.stdout and 'humanizer 1' in p.stdout, p.stdout[-300:])
+p = subprocess.run([sys.executable, '-I', SCRIPT, sk], capture_output=True, text=True, encoding='utf-8')
+check('default text: no skill body table', 'skill bodies' not in p.stdout, p.stdout[-300:])
+# Always loaded at the first request: the characters of the skill listing, the agent listing, the MCP instructions, the output
+# style and the text SessionStart hooks add, from the attachments before the first reply. A hook's JSON stdout is not counted
+# beside the additionalContext it carries; a listing sent after the first reply is not in the first request.
+al = os.path.join(d, 'al.jsonl')
+rows = [
+    att({'type': 'skill_listing', 'content': 's' * 300, 'skillCount': 3, 'isInitial': True}),
+    att({'type': 'hook_success', 'hookEvent': 'SessionStart', 'content': 'p' * 50, 'stdout': 'p' * 50}),
+    att({'type': 'hook_success', 'hookEvent': 'SessionStart', 'content': '', 'stdout': '{"hookSpecificOutput":{"additionalContext":"' + 'c' * 20 + '"}}'}),
+    att({'type': 'hook_additional_context', 'hookEvent': 'SessionStart', 'content': ['c' * 20]}),
+    att({'type': 'agent_listing_delta', 'addedLines': ['a' * 10, 'b' * 5], 'isInitial': True}),
+    att({'type': 'mcp_instructions_delta', 'addedBlocks': ['m' * 7]}),
+    att({'type': 'output_style_instructions', 'style': {'name': 'Concise', 'prompt': 'o' * 9}}),
+    says('a1', 'hello', '08:00:00'),
+    att({'type': 'skill_listing', 'content': 'z' * 99, 'skillCount': 1}),
+]
+open(al, 'w').write('\n'.join(json.dumps(r) for r in rows) + '\n')
+p = subprocess.run([sys.executable, '-I', SCRIPT, al, '--json'], capture_output=True, text=True, encoding='utf-8')
+always = json.loads(p.stdout)['main'].get('always') if p.returncode == 0 else p.stderr
+check('always loaded: characters per source at the first request',
+      always == {'skill_listing': 300, 'hook_text': 70, 'agent_listing': 15, 'mcp_instructions': 7, 'output_style': 9}, always)
+p = subprocess.run([sys.executable, '-I', SCRIPT, al, '--skills'], capture_output=True, text=True, encoding='utf-8')
+check('--skills prints the always-loaded sources', 'always loaded' in p.stdout and 'skill_listing 300' in p.stdout and 'hook_text 70' in p.stdout, p.stdout[-300:] + p.stderr[-200:])
+sys.exit(1 if fails else 0)

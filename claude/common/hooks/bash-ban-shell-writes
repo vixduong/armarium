@@ -1,0 +1,455 @@
+#!/usr/bin/env python3
+# (no -I in the shebang: Linux env takes "python3 -I" as one name. Safe without it: a script run by path
+# imports from its own folder, ~/.claude/hooks, not from the session's working directory.)
+# PreToolUse Bash gate: block file writes from the shell (heredoc into a file, echo/printf/cat > file,
+# sed -i, perl -i, tee, a python script fed on stdin). CLAUDE.md: write files with Edit/Write only.
+# Added 2026-11-15: eval run 2 (docs/rule-origins.md in armarium) measured 5/8 compliance with the prose rule and 0 blocks by any hook.
+# Allowed on purpose: heredoc into a command (git commit -F -), log redirects (make check > log 2>&1),
+# fd redirects, /dev/null. Escape hatch for the user (same file as bash-ban-raw-tools): touch /tmp/bash-raw-unlock-$PPID,
+# on Windows %TEMP%\bash-raw-unlock-<parent pid>, from a terminal of their own: a command that names the file is blocked here.
+# shortcut: a pattern check on the command text, so a variable, a glob, a script file or another language gets past it;
+# it catches the habit, not an agent that works at evading it. Upgrade to a sandbox if one is seen doing that.
+# Self-test: python3 -I ~/.claude/hooks/test_bash_ban_shell_writes.py
+import base64, json, os, re, sys, time
+
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)  # malformed input must not block work
+tool = data.get("tool_name")
+if tool not in ("Bash", "PowerShell"):
+    sys.exit(0)
+# agent_type is set when the call comes from a subagent. These agents are read-only by their .md; Bash is
+# their only write path, so no file write is allowed, log redirects and the unlock file included.
+READ_ONLY = {"reviewer", "oracle"}
+agent = data.get("agent_type") or ""
+UNLOCK_NAME = "bash-raw-unlock"
+unlock = os.path.join(os.environ.get("TEMP") or "/tmp" if os.name == "nt" else "/tmp", "%s-%d" % (UNLOCK_NAME, os.getppid()))
+
+cmd = (data.get("tool_input") or {}).get("command") or ""
+PLAIN = re.compile(r"[^A-Za-z0-9._/-]")
+HEREDOC = re.compile(r"""<<(-?)[ \t]*(?:'([^']*)'|"([^"]*)"|\\?([\w.-]+))""")
+
+
+def lex(s):
+    """(text, quoted, bodies, subs). text: the command with every quoted string reduced to a harmless word and its quote
+    marks dropped ('cat' is still cat; a quoted > or << is data), escaped characters neutralised and heredoc bodies cut out.
+    subs: the code inside each $( ) and backtick pair, lexed the same way and kept apart, so the outer command keeps its
+    own redirects. quoted and bodies hold the raw strings, for a command that feeds a shell."""
+    out, quoted, bodies, subs, pending, n = [], [], [], [], [], len(s)
+
+    def sub(i, closer, level):
+        nonlocal out
+        outer, out = out, []
+        i = code(i, closer, level + 1)
+        subs.append("".join(out).replace(">|", ">"))
+        out = outer
+        out.append("_sub_")
+        return i
+
+    def cut_bodies(i):  # i: just past a newline, with heredocs open
+        while pending:
+            delim, body = pending.pop(0), []
+            while i < n:
+                j = s.find("\n", i)
+                j = n if j < 0 else j
+                line, i = s[i:j], min(j + 1, n)
+                if line.strip() == delim:
+                    break
+                body.append(line)
+            bodies.append("\n".join(body))
+        return i
+
+    def code(i, closer, level=0):  # shell text up to closer: ")" of a $( ), a backtick, or None for the whole command
+        if level > 40:
+            raise ValueError("nested too deep")
+        depth = 0
+        while i < n:
+            c = s[i]
+            if c == "#" and s[i - 1:i] in ("", " ", "\t", "\n", ";", "&", "|", "("):  # a comment: text up to the newline
+                j = s.find("\n", i)
+                i = n if j < 0 else j
+            elif s.startswith("$'", i):  # ANSI-C quotes: \' does not end them
+                j = i + 2
+                while j < n and s[j] != "'":
+                    j += 2 if s[j] == "\\" else 1
+                quoted.append(s[i + 2:j])
+                out.append(PLAIN.sub("_", s[i + 2:j]))
+                i = j + 1
+            elif c == "\\":
+                if s[i + 1:i + 2] != "\n":  # backslash-newline joins two lines; any other escaped character is text
+                    out.append("_")
+                i += 2
+            elif c == "'":
+                j = s.find("'", i + 1)
+                j = n if j < 0 else j
+                quoted.append(s[i + 1:j])
+                out.append(PLAIN.sub("_", s[i + 1:j]))
+                i = j + 1
+            elif c == '"':
+                i = double(i + 1, level)
+            elif c == "`":
+                if closer == "`":
+                    return i + 1
+                i = sub(i + 1, "`", level)
+            elif s.startswith("$(", i):
+                i = sub(i + 2, ")", level)
+            elif c == ")" and closer == ")" and depth == 0:
+                return i + 1
+            elif c in "()":
+                depth += 1 if c == "(" else -1
+                out.append(c)
+                i += 1
+            elif s.startswith("<<", i) and not s.startswith("<<<", i) and s[i - 1:i] != "<":  # <<< is a here-string: no body
+                m = HEREDOC.match(s, i)
+                if m:
+                    pending.append(m.group(2) or m.group(3) or m.group(4) or "")
+                out.append("<<")
+                i = m.end() if m else i + 2
+            elif c == "\n":
+                out.append(c)
+                i = cut_bodies(i + 1)
+            else:
+                out.append(c)
+                i += 1
+        return i
+
+    def double(i, level):  # inside "...": text, except $( ) and backticks, which are code
+        start, buf = i, []
+        while i < n and s[i] != '"':
+            if s[i] == "\\":
+                buf.append("_")
+                i += 2
+            elif s.startswith("$(", i) or s[i] == "`":
+                out.append(PLAIN.sub("_", "".join(buf)))
+                buf = []
+                i = sub(i + 2, ")", level) if s[i] == "$" else sub(i + 1, "`", level)
+            else:
+                buf.append(s[i])
+                i += 1
+        out.append(PLAIN.sub("_", "".join(buf)))
+        quoted.append(s[start:i])
+        return i + 1
+
+    code(0, None)
+    return "".join(out).replace(">|", ">"), quoted, bodies, subs  # >| (noclobber override) is the same write, and its | is no pipe
+
+
+SAFE = {"/dev/null", "/dev/stderr", "/dev/stdout"}
+WRITERS = {"echo", "printf", "cat"}
+SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "eval"}  # their quoted arguments and heredocs are commands
+KEYWORDS = {"then", "do", "else", "elif", "if", "while", "until", "!", "time"}
+WRAPPERS = {"rtk", "proxy", "command", "builtin", "env", "sudo", "doas", "nice", "nohup", "exec", "xargs"}
+VALUE_OPTS = {"sudo": "ugUhpCDRTr", "doas": "u", "env": "uCS", "nice": "n", "xargs": "nILPdEs", "exec": "a"}  # short options whose next word is their value
+CLOSERS = {"}", "done", "fi", "esac"}  # a redirect after one of these covers the whole group or loop
+READERS = {"grep", "rg", "ls", "stat", "cat", "head", "tail", "wc"}  # may name the unlock file without making it
+GIT_READS = {"grep", "log", "show", "blame"}
+UNLOCK = "the unlock file"
+
+
+def file_targets(seg):
+    # stdout into a file: `> f`, `>> f`, `1> f`, `&> f`, `>&f` (bash's &>f); not other fds (2> f) or fd copies (>&2, 2>&1, >&-)
+    word = [t for t in re.findall(r"(?<![02-9>])>&\s*([^\s&|;<>]+)", seg) if not re.fullmatch(r"[0-9]*-?", t)]
+    return [t for t in re.findall(r"(?<![02-9>])>>?\s*([^\s&|;<>]+)", seg) + word if t not in SAFE and not t.startswith("&")]
+
+
+GIT_WRITES = {"checkout", "switch", "stash", "commit", "reset", "add", "rm", "mv", "merge", "rebase", "push",
+              "pull", "cherry-pick", "revert", "restore", "clean", "apply", "am", "update-ref", "init", "clone"}
+BRANCH_WRITES = {"-D", "-d", "-m", "-M", "-c", "-C", "-f", "-u", "--delete", "--move", "--copy", "--force", "--set-upstream-to", "--unset-upstream", "--edit-description"}
+LISTING = ("-l", "--list", "-a", "--all", "-r", "--remotes", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at", "--show-current", "-v", "-vv", "--sort", "--format", "-n")
+CONFIG_WRITES = {"--add", "--unset", "--unset-all", "--replace-all", "--rename-section", "--remove-section", "-e", "--edit"}
+
+
+def git_sub(args):
+    # first word after git's global options (-C <path>, -c <k=v>, --flags)
+    i = 0
+    while i < len(args) and args[i].startswith("-"):
+        i += 2 if args[i] in ("-C", "-c") else 1
+    return args[i] if i < len(args) else ""
+
+
+def git_write(args):
+    """The git subcommand when it changes the repo or writes a file, else ''. For the read-only agents."""
+    sub = git_sub(args)
+    rest = args[args.index(sub) + 1:] if sub in args else []
+    # 2>/dev/null, 2> /dev/null, 2>&1, >&- are not refs; every other redirect word still is (zsh writes 2>&f to a file)
+    quiet = lambda a: re.fullmatch(r"[0-9&]*>>?(?:/dev/null|/dev/stderr|/dev/stdout)|[0-9]*[<>]&(?:[0-9]+|-)", a)
+    rest = [a for i, a in enumerate(rest) if not quiet(a)
+            and not (re.fullmatch(r"[0-9&]*>>?", a) and rest[i + 1:i + 2] and rest[i + 1] in SAFE)
+            and not (i and re.fullmatch(r"[0-9&]*>>?", rest[i - 1]) and a in SAFE)]
+    flags, plain = [a for a in rest if a.startswith("-")], [a for a in rest if not a.startswith("-")]
+    if any(a.startswith("--output") for a in args):
+        return sub + " --output"
+    listing = any(f.split("=")[0] in LISTING for f in flags)  # git branch --sort=.., git tag --contains HEAD: these list
+    takes = sum(f in ("--contains", "--no-contains", "--merged", "--no-merged", "--points-at", "-n") for f in flags)  # each may take one name
+    listing = listing and (len(plain) <= takes or bool({"-l", "--list"} & set(flags)))  # a name beyond those is a ref to create
+    if sub == "stash":
+        return "" if plain[:1] in (["list"], ["show"]) else sub
+    if sub == "apply":
+        return "" if {"--check", "--stat", "--numstat", "--summary"} & set(flags) and "--apply" not in flags else sub
+    if (sub in GIT_WRITES or sub in ("format-patch", "bundle", "gc", "prune", "repack", "fetch")
+            or (sub == "archive" and any(f == "-o" or f.startswith("--output") for f in flags))
+            or (sub == "worktree" and plain[:1] != ["list"])
+            or (sub == "tag" and plain and not listing)
+            or (sub == "branch" and (BRANCH_WRITES & set(flags) or (plain and not listing)))
+            or (sub == "config" and (len(plain) >= 2 or CONFIG_WRITES & set(flags)))
+            or (sub == "remote" and plain and plain[0] not in ("show", "get-url"))):
+        return sub
+    return ""
+
+
+def words(seg):
+    w = seg.lstrip(" \t({").split()  # a subshell or a group starts a command like any other
+    while w and (re.match(r"^\w+=", w[0]) or w[0] in KEYWORDS or w[0] in WRAPPERS):
+        wrapper = w[0] if w[0] in WRAPPERS else None
+        w = w[1:]
+        while wrapper and w and w[0].startswith("-"):
+            takes_value = len(w[0]) == 2 and w[0][1] in VALUE_OPTS.get(wrapper, "")  # sudo -u root, xargs -I {}
+            w = w[2:] if takes_value else w[1:]
+    return w
+
+
+def runs_file(args):
+    """True for `bash run.sh ..`: the code is in that file, so the command's quoted strings and heredocs are data."""
+    i = 0
+    while i < len(args) and args[i][:1] in ("-", "+"):
+        if re.match(r"^-[A-Za-z]*[cs]", args[i]):  # -c: the code is an argument; -s: it comes on stdin
+            return False
+        i += 2 if re.match(r"^[-+][A-Za-z]*[oO]$", args[i]) or args[i] in ("--rcfile", "--init-file") else 1  # -o pipefail, -euo pipefail
+    # a redirect first, or stdin under a file's name: no file, stdin is the code
+    return i < len(args) and not re.match(r"^[0-9]*[<>&]|^/dev/|^/proc/", args[i])
+
+
+def dash_first(args):
+    """True for `python3 -`: the script comes on stdin. In `python3 gen.py -` the dash is the script's argument."""
+    i = 0
+    while i < len(args) and args[i].startswith("-") and args[i] != "-":
+        if re.match(r"^-[A-Za-z]*[cm]$", args[i]):  # -c code, -m module: what follows is theirs
+            return False
+        i += 2 if args[i] in ("-W", "-X", "--check-hash-based-pycs") else 1
+    return args[i:i + 1] == ["-"]
+
+
+def check(command, depth=0):
+    """Why the command writes a file, or None."""
+    text, quoted, bodies, subs = lex(command)
+    nested, seen, wrote = [], False, False
+    named = UNLOCK_NAME in re.sub(r"""[\\'"]""", "", command)  # the name with a backslash or a quote inside it is still the name
+    segments = []  # (text, closes): closes marks what follows a ) that ends a subshell or a case pattern
+    for part in [text] + subs:
+        part = re.sub(r"\[\[.*?\]\]", " ", part, flags=re.S)  # [[ a > b ]] compares; what follows the ]] is checked as usual
+        for seg in re.split(r"\|\||&&|;|\||\n|(?<![>&])&(?![>&])", part):  # a lone & ends a command; &> and >& are redirects
+            level, cut = 0, None
+            for i, c in enumerate(seg):
+                level += (c == "(") - (c == ")")
+                if level < 0:
+                    cut = i
+                    break
+            segments += [(seg, False)] if cut is None else [(seg[:cut], False), (seg[cut + 1:], True)]
+    for seg, closes in segments:
+        if seg.lstrip()[:1] in ("{", "(") or seg.split()[:1] in (["do"], ["then"], ["for"], ["while"], ["until"], ["if"], ["case"]):
+            wrote = False  # a new group or loop: an echo before it is not in it
+        w = words(seg)
+        targets = file_targets(seg)
+        if closes and targets and wrote:  # (echo x; true) > f
+            return "a group of echo/printf/cat > '%s'" % targets[0]
+        if not w:
+            continue
+        head = os.path.basename(re.split(r"[<>)]", w[0])[0])  # done>f, (echo)>f: the word ends at the redirect or the )
+        heredoc = bool(re.search(r"(?<!<)<<(?!<)", seg))
+        args = [a for i, a in enumerate(w[1:]) if not a.startswith("<<<") and w[i] != "<<<"]  # without a here-string and its word
+        script_on_stdin = dash_first(args) or heredoc or ("<<<" in seg and not [a for a in args if not a.startswith("-")])
+        if UNLOCK_NAME in seg:
+            seen = True
+            reads = head in READERS or (head == "git" and git_sub(w[1:]) in GIT_READS and not any(a.startswith("--output") for a in w))
+            if not reads or any(UNLOCK_NAME in t for t in re.findall(r">\s*([^\s|;&<>]+)", seg)):
+                return UNLOCK
+        if agent in READ_ONLY:
+            # also fd redirects into a file (2> f, &> f); 2>&1 and 2>/dev/null stay allowed
+            targets += [t for t in re.findall(r"(?:[0-9]|&)>>?\s*([^\s&|;<>]+)", seg) if t not in SAFE]
+        if agent in READ_ONLY and targets:
+            return "'> %s'" % targets[0]
+        if agent in READ_ONLY and (head in ("mkdir", "rm", "rmdir", "mv", "cp", "touch", "ln", "dd", "install", "truncate", "chmod", "chown", "patch", "unzip", "wget")
+                                   or (head == "curl" and any(a.startswith(("--output", "--remote-name")) or re.match(r"^-[a-zA-Z]*[oO]", a) for a in w[1:]))
+                                   or (head in ("tar", "bsdtar", "gtar") and (re.match(r"^[a-zA-Z]*[xcru]", (w[1:2] or [""])[0]) or any(
+                                       a in ("--extract", "--get", "--create", "--append", "--update") or re.match(r"^-[a-zA-Z]*[xcru]", a) for a in w[1:])))):
+            return "'%s'" % head
+        if agent in READ_ONLY and head == "git" and git_write(w[1:]):
+            return "'git %s'" % git_write(w[1:])
+        if agent in READ_ONLY and head == "find" and any(a in ("-delete", "-exec", "-execdir", "-ok", "-okdir") or a.startswith(("-fprint", "-fls")) for a in w[1:]):
+            return "'find' with an action"
+        if head in WRITERS and targets:
+            return "'%s > %s'" % (head, targets[0])
+        wrote = wrote or head in WRITERS
+        if head in CLOSERS and targets and wrote:  # { echo x; } > f, for ..; do echo ..; done > f
+            return "a group of echo/printf/cat > '%s'" % targets[0]
+        if heredoc and targets:
+            return "heredoc into '%s'" % targets[0]
+        if head in ("sed", "gsed") and any(re.match(r"^-[A-Za-z]*i", a) or a.startswith("--in-place") for a in w[1:]):
+            return "'sed -i'"
+        if head == "perl" and any(re.match(r"^-[A-Za-z]*i", a) for a in w[1:]):
+            return "'perl -i'"
+        if head == "tee" and any(a not in SAFE and not a.startswith("-") for a in w[1:]):
+            return "'tee'"
+        if re.match(r"^python[0-9.]*$", head) and script_on_stdin:
+            return "a python script on stdin"
+        if head in SHELLS and (head == "eval" or not runs_file(w[1:])):
+            # shortcut: every quoted string and heredoc of a command that feeds code to a shell is read as code, so a
+            # commit message beside `bash -c` in one command can block; split the command if that happens.
+            nested = quoted + bodies
+    if named and not seen:
+        return UNLOCK
+    for inner in nested if depth < 3 else []:
+        reason = check(inner, depth + 1)
+        if reason:
+            return reason
+    return None
+
+
+# PowerShell (the Windows matcher is Bash|PowerShell): the same writes in its syntax. Names match in any case.
+# shortcut: a pattern check, like the Bash one: a path or a command built from variables, splatting, Invoke-Expression,
+# Export-*/Set-Item and a "$( )" inside a double-quoted string get past; add the form here when one shows up.
+PS_WRITERS = {"echo", "write", "write-output", "cat", "gc", "get-content", "type", "_str_"}  # plus $variables
+PS_PROVIDER = re.compile(r"^(?:env|hkcu|hklm|variable|function|alias|cert|wsman):", re.I)  # not a file
+PS_PATH = ("-path", "-literalpath", "-lp", "-pspath", "-filepath")
+SC_EXE = {"query", "queryex", "qc", "qdescription", "qfailure", "start", "stop", "pause", "continue", "config", "create",
+          "delete", "description", "failure", "sdshow"}  # sc.exe, which pwsh 7 runs for sc; Windows PowerShell's sc is Set-Content
+PS_DOTNET = re.compile(r"\[(?:system\.)?io\.file\]::(?:write|append|create|openwrite)|new-object\s+(?:-typename\s+)?(?:system\.)?io\.(?:streamwriter|filestream)", re.I)
+
+
+def ps_lex(s):
+    """(text, strings): each string and here-string becomes the word _str_ (its text kept in strings), comments go,
+    a backtick escape becomes _ (backtick-newline joins lines). A backslash is a plain character in PowerShell."""
+    out, strings, i, n = [], [], 0, len(s)
+    while i < n:
+        c = s[i]
+        if s.startswith("<#", i):
+            j = s.find("#>", i + 2)
+            i = n if j < 0 else j + 2
+        elif c == "#" and s[i - 1:i] in ("", " ", "\t", "\n", "\r", ";", "|", "{", "("):
+            j = s.find("\n", i)
+            i = n if j < 0 else j
+        elif s.startswith(("@'", '@"'), i) and s[i + 2:i + 3] in ("\n", "\r"):  # here-string: to a line that starts '@ or "@
+            m = re.compile(r"\n%s@" % re.escape(s[i + 1])).search(s, i + 2)
+            strings.append(s[i + 2:m.start() if m else n].strip("\r\n"))
+            out.append(" _str_ ")
+            i = m.end() if m else n
+        elif c == "'":  # '' is a quote inside
+            j = i + 1
+            while j < n and not (s[j] == "'" and s[j + 1:j + 2] != "'"):
+                j += 2 if s[j] == "'" else 1
+            strings.append(s[i + 1:j].replace("''", "'"))
+            out.append("_str_")
+            i = j + 1
+        elif c == '"':  # a backtick escapes, and "" is a quote inside
+            j, buf = i + 1, []
+            while j < n and not (s[j] == '"' and s[j + 1:j + 2] != '"'):
+                step = 2 if s[j] in '"\x60' else 1
+                buf.append(s[j + step - 1:j + step])
+                j += step
+            strings.append("".join(buf))
+            out.append("_str_")
+            i = j + 1
+        elif c == "\x60":
+            out.append(" " if s[i + 1:i + 2] in ("\n", "\r") else "_")
+            i += 2
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out), strings
+
+
+def ps_path(args):
+    """The path a content cmdlet writes: the value of -Path and its kin, else its first positional word."""
+    for i, a in enumerate(args):
+        if a.lower() in PS_PATH:
+            return args[i + 1] if i + 1 < len(args) else ""
+    return next((a for a in args if not a.startswith("-")), "")
+
+
+def ps_check(command, depth=0):
+    """Why the PowerShell command writes a file, or None."""
+    text, strings = ps_lex(command)
+    parts = re.split(r"(\|\||&&|[;|\n{}])", text)
+    nested_sh, nested_ps, n_str = [], [], 0
+    for k in range(0, len(parts), 2):
+        seg, piped = parts[k], k > 0 and parts[k - 1] == "|"
+        own = strings[n_str:n_str + seg.count("_str_")]  # this segment's strings, for a shell it hands them to
+        n_str += seg.count("_str_")
+        w, called = seg.split(), False
+        while w and w[0] in ("&", "."):  # call operators: & "C:\Program Files\Git\bin\git.exe" runs that program
+            w, called = w[1:], True
+        if not w:
+            continue
+        head = re.split(r"[<>)]", w[0].lstrip("("))[0].lower()
+        if called and head == "_str_" and own:
+            head, own = re.split(r"[\\/]", own[0])[-1].lower(), own[1:]
+        args, low = w[1:], [a.lower() for a in w[1:]]
+        # > >> 1> *> into a file; 2>&1, *>&1 and > $null are not files
+        targets = [t for t in re.findall(r"(?<![02-9>])>>?\s*([^\s;|<>]+)", seg)
+                   if not t.startswith("&") and t.lower() != "$null" and not PS_PROVIDER.match(t)]
+        if agent in READ_ONLY:
+            targets += [t for t in re.findall(r"[2-6]>>?\s*([^\s;|<>&]+)", seg) if t.lower() != "$null"]
+            if targets:
+                return "'> %s'" % targets[0]
+        if (head in PS_WRITERS or head.startswith("$")) and targets:
+            return "'%s > %s'" % (w[0], targets[0])
+        if head in ("set-content", "add-content", "ac", "out-file") or (head == "sc" and low[:1] and low[0] not in SC_EXE):
+            if not PS_PROVIDER.match(ps_path(args)) and ps_path(args).lower() != "$null":
+                return "'%s'" % w[0]
+        if head in ("tee-object", "tee") and not any(a.startswith("-var") for a in low):
+            return "'%s'" % w[0]
+        if head in ("new-item", "ni") and any(a.startswith("-va") for a in low) and not PS_PROVIDER.match(ps_path(args)):
+            return "'%s -Value'" % w[0]
+        if PS_DOTNET.search(seg):
+            return "a .NET file write"
+        if re.match(r"^(?:python[0-9.]*|py)(?:\.exe)?$", head) and (
+                dash_first(args) or (piped and not [a for a in args if not a.startswith("-")])):
+            return "a python script on stdin"
+        if head in ("cmd", "cmd.exe") and any(a in ("/c", "/k") for a in low):
+            nested_sh += own + [" ".join(args[[a in ("/c", "/k") for a in low].index(True) + 1:])]
+        if head in SHELLS or head in ("bash.exe", "wsl", "wsl.exe"):
+            nested_sh += own
+        if head in ("pwsh", "powershell", "pwsh.exe", "powershell.exe"):
+            for i, a in enumerate(low):
+                if a in ("-e", "-ec") or a.startswith("-enc"):
+                    try:
+                        nested_ps.append(base64.b64decode(args[i + 1]).decode("utf-16-le"))
+                    except Exception:
+                        return "an encoded command this hook cannot read"
+                elif a == "-c" or a.startswith("-com"):
+                    nested_ps += own + [" ".join(args[i + 1:])]
+    for inner, judge in [(s, check) for s in nested_sh] + [(s, ps_check) for s in nested_ps] if depth < 3 else []:
+        reason = judge(inner, depth + 1)
+        if reason:
+            return reason
+    return None
+
+
+try:
+    reason = (ps_check if tool == "PowerShell" else check)(cmd)
+except Exception:  # a command this parser cannot read is not waved through: the old line-by-line check never failed
+    reason = "a command this hook cannot parse (nested too deep?)"
+if not reason:
+    sys.exit(0)
+if reason == UNLOCK:
+    sys.stderr.write("BLOCKED: this command names the unlock file. Only the user creates it, from a terminal of their own. "
+                     "Ask the user in your reply if the block is in the way.\n")
+    sys.exit(2)
+try:  # the user's unlock opens the write rules for 10 minutes; a future mtime (clock skew, forged) counts as expired
+    if agent not in READ_ONLY and os.path.isfile(unlock) and 0 <= time.time() - os.stat(unlock).st_mtime < 600:
+        sys.exit(0)
+except OSError:
+    pass
+if agent in READ_ONLY:
+    sys.stderr.write(
+        "BLOCKED: %s writes a file, and %s is read-only. Read long output in slices with "
+        "`| sed -n '<a>,<b>p'` or search it with `git grep -n <pattern> <rev> -- <path>`; "
+        "a file on another branch: `git show <rev>:<path> | sed -n '<a>,<b>p'`.\n" % (reason, agent)
+    )
+    sys.exit(2)
+sys.stderr.write(
+    "BLOCKED: %s writes a file from %s. Write files with the Write tool (new file) or Edit (change). "
+    "For a script, Write it to the scratchpad, then run it with `python3 -I <path>`.\n" % (reason, tool)
+)
+sys.exit(2)

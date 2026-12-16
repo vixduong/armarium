@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+# SessionStart: re-apply the small local patches in skill_patches.json (beside this file) to installed skills,
+# so a patch comes back after `npx skills update` restores the upstream SKILL.md.
+# Each entry: {"skill": name, "after": one exact line of its SKILL.md, "add": text inserted on the line(s) right after it}.
+# The `after` line gone from the file means upstream changed: the hook says so, and writes nothing.
+# Fail-open: a missing or malformed patch file, or an unreadable skill, is skipped.
+# Self-test: python3 -I ~/.claude/hooks/test_skill_patch.py
+import json, os, re, sys
+
+SKILLS = os.path.expanduser("~/.claude/skills")
+HERE = os.path.dirname(os.path.realpath(__file__))  # through a symlinked hook, so the patch file is found beside the repo's copy
+
+try:
+    with open(os.path.join(HERE, "skill_patches.json"), encoding="utf-8") as f:
+        patches = json.load(f)
+except (OSError, ValueError):
+    sys.exit(0)
+if not isinstance(patches, list):
+    sys.exit(0)
+
+patched, stale = [], []
+for entry in patches:
+    try:
+        name, after, add = entry["skill"], entry["after"], entry["add"]
+        if not all(isinstance(v, str) and v for v in (name, after, add)):
+            continue
+        path = os.path.join(SKILLS, name, "SKILL.md")
+        with open(path, encoding="utf-8", newline="") as f:
+            text = f.read()
+        nl = "\r\n" if "\r\n" in text else "\n"
+        add = add.replace("\n", nl)
+        if add in text:
+            continue
+        lines = re.findall(r"[^\n]*\n|[^\n]+", text)
+        at = next((i for i, line in enumerate(lines) if line.rstrip("\r\n") == after), None)
+        if at is None:
+            stale.append(name)
+            continue
+        if lines[at].endswith("\n"):
+            lines.insert(at + 1, add + nl)
+        else:
+            lines[at] += nl + add  # the anchor is the file's last line, which has no newline of its own
+        real = os.path.realpath(path)  # through a symlinked skill dir or file, so the link stays a link
+        with open(real + ".tmp", "w", encoding="utf-8", newline="") as f:
+            f.write("".join(lines))
+        os.replace(real + ".tmp", real)  # all or nothing: a failed write never leaves an empty SKILL.md
+        patched.append(name)
+    except (OSError, UnicodeDecodeError, KeyError, TypeError):  # OSError includes a skill that is not installed
+        continue
+
+parts = []
+if patched:
+    parts.append("Patched %s." % ", ".join(dict.fromkeys(patched)))
+if stale:
+    parts.append("Skill patch no longer fits %s (upstream changed?): update hooks/skill_patches.json." % ", ".join(dict.fromkeys(stale)))
+if parts:
+    print(json.dumps({"systemMessage": " ".join(parts)}))

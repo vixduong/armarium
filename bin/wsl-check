@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Run the unix gate from Windows: bin/wsl-check [--distro Ubuntu] [--dir ~/armarium-wsl] [--repo PATH] [--print]
+Fetches this checkout's HEAD into a clone inside the distro (a native path: the /mnt/c files carry CRLF, which breaks the
+bash hooks), applies the work tree's changes, untracked files included, and runs python3 -I bin/check --repo-only there.
+Exit code: bin/check's. The patch is built with a throwaway index, so the real index stays as it is.
+--print shows the script and the patch path instead of running them. Self-test: python3 -I bin/test_wsl_check.py"""
+import argparse, os, re, shlex, shutil, subprocess, sys, tempfile
+
+ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+ap.add_argument("--distro", default="Ubuntu")
+ap.add_argument("--dir", default="~/armarium-wsl", help="the clone inside the distro")
+ap.add_argument("--repo", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ap.add_argument("--print", action="store_true", help="print the script and the patch path; run nothing")
+args = ap.parse_args()
+
+
+def fail(msg):
+    sys.stderr.write("wsl-check: %s\n" % msg)
+    sys.exit(2)
+
+
+def wsl_path(p):
+    # shortcut: WSL's default automount root /mnt; a distro with another root in /etc/wsl.conf needs wslpath -a here
+    m = re.match(r"^([A-Za-z]):[\\/](.*)$", p)
+    return "/mnt/%s/%s" % (m.group(1).lower(), m.group(2).replace("\\", "/")) if m else p
+
+
+if os.name != "nt" and not args.print:
+    fail("runs on Windows; on Linux or macOS run python3 -I bin/check")
+env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}  # under pre-commit, GIT_INDEX_FILE names the real index
+top = subprocess.run(["git", "-C", args.repo, "rev-parse", "--show-toplevel"], capture_output=True, text=True, env=env)
+if top.returncode:
+    fail("%s is not a git work tree" % args.repo)
+repo = os.path.normpath(top.stdout.strip())
+tmp = tempfile.mkdtemp(prefix="wsl-check-")
+patch = os.path.join(tmp, "work-tree.patch")
+genv = dict(env, GIT_INDEX_FILE=os.path.join(tmp, "index"))
+try:  # a copy of the real index: with core.filemode false (Windows) a script's x bit lives only there
+    real = subprocess.run(["git", "-C", repo, "rev-parse", "--git-path", "index"], check=True, capture_output=True, text=True, env=env).stdout.strip()
+    real = real if os.path.isabs(real) else os.path.join(repo, real)
+    if os.path.isfile(real):
+        shutil.copy(real, genv["GIT_INDEX_FILE"])
+    else:
+        subprocess.run(["git", "-C", repo, "read-tree", "HEAD"], check=True, capture_output=True, env=genv)
+    subprocess.run(["git", "-C", repo, "add", "-A"], check=True, capture_output=True, env=genv)
+    diff = subprocess.run(["git", "-C", repo, "diff", "--cached", "--binary", "HEAD"], check=True, capture_output=True, env=genv).stdout
+except subprocess.CalledProcessError as e:
+    shutil.rmtree(tmp, ignore_errors=True)
+    fail("git %s: %s" % (" ".join(e.cmd[3:]), (e.stderr if isinstance(e.stderr, str) else e.stderr.decode("utf-8", "replace")).strip()))
+with open(patch, "wb") as f:
+    f.write(diff)
+
+d = '"$HOME"/' + shlex.quote(args.dir[2:]) if args.dir.startswith("~/") else shlex.quote(args.dir)
+script = """set -e
+src=%s; patch=%s; d=%s
+[ -d "$d/.git" ] || git -c safe.directory='*' clone -q "$src" "$d"
+cd "$d"
+git -c safe.directory='*' fetch -q "$src" HEAD
+git checkout -q -f FETCH_HEAD
+git clean -qfdx
+[ ! -s "$patch" ] || git apply --whitespace=nowarn "$patch"
+command -v jq >/dev/null || echo "wsl-check: no jq in this distro (sudo apt install jq): the tests of the jq hooks fail" >&2
+python3 -I bin/check --repo-only
+""" % (shlex.quote(wsl_path(repo)), shlex.quote(wsl_path(patch)), d)
+
+if args.print:
+    print("# patch: %s" % patch)
+    print(script, end="")
+    sys.exit(0)
+try:
+    code = subprocess.run(["wsl", "-d", args.distro, "--", "bash", "-l", "-s"], input=script.encode()).returncode  # -l: the user's PATH (~/.local/bin)
+except OSError as e:
+    fail("cannot start wsl: %s" % e)
+finally:
+    shutil.rmtree(tmp, ignore_errors=True)
+sys.exit(code)

@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# SessionStart hook: point ~/.claude/projects/<slug>/memory at <repo>/.claude/memory
+# so memory files live inside the repo (committable, shareable).
+set -euo pipefail
+
+cwd="${CLAUDE_PROJECT_DIR:-$PWD}"
+
+# Only operate inside git repos.
+# One git start, not two: line 1 is the top level, line 2 the common dir.
+out="$(git -C "$cwd" rev-parse --show-toplevel --path-format=absolute --git-common-dir 2>/dev/null || true)"
+repo_root="${out%%$'\n'*}"
+[ -n "$repo_root" ] || exit 0
+# In a linked worktree, use the main checkout so memory outlives the worktree. Git before 2.31 echoes
+# --path-format=absolute as line 2, which is no .git dir, so the top level stays.
+common="${out#*$'\n'}"
+common="${common%%$'\n'*}"
+[ "${common##*/}" = ".git" ] && repo_root="${common%/.git}"
+
+# Encode path the way Claude Code does: /, . and a space become - (as the Windows port does)
+slug="$(printf '%s' "$repo_root" | sed 's|[/. ]|-|g')"
+projects_memory="$HOME/.claude/projects/${slug}/memory"
+# For the ~/.claude config repo itself, store at <root>/memory (no nested .claude).
+if [ "$repo_root" = "$HOME/.claude" ]; then
+  repo_memory="${repo_root}/memory"
+else
+  repo_memory="${repo_root}/.claude/memory"
+fi
+
+# Only act on project dirs Claude Code already created, so no orphan dirs (same as the Windows port).
+[ -d "$(dirname "$projects_memory")" ] || exit 0
+mkdir -p "$repo_memory"
+
+# Already correct symlink → done.
+if [ -L "$projects_memory" ] && [ "$(readlink "$projects_memory")" = "$repo_memory" ]; then
+  exit 0
+fi
+
+# Existing real dir with contents → move them into repo first. Never overwrite a repo file; if anything stays
+# behind, keep the real dir and retry next session.
+if [ -d "$projects_memory" ] && [ ! -L "$projects_memory" ]; then
+  shopt -s dotglob nullglob
+  files=("$projects_memory"/*)
+  if [ ${#files[@]} -gt 0 ]; then
+    mv -n "${files[@]}" "$repo_memory"/ || true  # GNU mv 9.2+ exits 1 when -n skips a file
+  fi
+  rmdir "$projects_memory" 2>/dev/null || exit 0
+fi
+
+# Stale symlink pointing elsewhere → replace.
+if [ -L "$projects_memory" ]; then
+  rm "$projects_memory"
+fi
+
+ln -s "$repo_memory" "$projects_memory"

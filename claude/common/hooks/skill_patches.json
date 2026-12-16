@@ -1,0 +1,7 @@
+[
+  {
+    "skill": "migration",
+    "after": "- Define forward path and rollback path.",
+    "add": "- State the rollback path in the final reply: the steps that return to the old shape."
+  }
+]

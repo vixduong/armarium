@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Time one event's hooks as Claude Code runs them, all started together: bin/hook-bench SETTINGS [SETTINGS...]
+    [--event PreToolUse] [--tool Bash] [--command "git status"] [--id repl_1] [--runs 40]
+Each run starts every hook of the event whose matcher matches --tool (tool events only; no matcher or * matches all) at
+once, hands each the same JSON on stdin, and waits for the last one: that wall time is what one tool call waits. One
+warm-up run first; with several files their order is shuffled every round, so a warm cache favours none. Prints the median,
+min and max per file. A hook in exec form (command + args) starts as that argv, a command string under bash -c.
+It runs the commands the file names: give it settings you would let Claude Code run. Self-test: python3 -I bin/test_hook_bench.py"""
+import argparse, json, os, random, re, shutil, statistics, subprocess, sys, time
+
+TOOL_EVENTS = ("PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest")
+ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+ap.add_argument("settings", nargs="+")
+ap.add_argument("--event", default="PreToolUse")
+ap.add_argument("--tool", default="Bash")
+ap.add_argument("--command", default="git status", help="tool_input.command of the payload")
+ap.add_argument("--id", default="repl_1", help="tool_use_id: repl_ is a Code Mode call, toolu_ a direct one")
+ap.add_argument("--runs", type=int, default=40)
+args = ap.parse_args()
+
+
+def fail(msg):
+    sys.stderr.write("hook-bench: %s\n" % msg)
+    sys.exit(2)
+
+
+def bash():
+    if os.name == "nt":  # Claude Code runs command strings in Git Bash; the bash.exe in System32 is WSL's
+        git = shutil.which("git")
+        gb = git and os.path.join(os.path.dirname(os.path.dirname(git)), "bin", "bash.exe")
+        if gb and os.path.isfile(gb):
+            return gb
+    return shutil.which("bash")
+
+
+def argvs(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            groups = (json.load(f).get("hooks") or {}).get(args.event) or []
+    except (OSError, ValueError, AttributeError) as e:
+        fail("%s: %s" % (path, e))
+    out = []
+    for g in groups:
+        m = g.get("matcher") or "*"
+        try:  # shortcut: the whole tool name must match; a matcher written to match part of a name counts as no match here
+            if args.event in TOOL_EVENTS and m != "*" and not re.fullmatch(m, args.tool):
+                continue
+        except re.error as e:
+            fail("%s: matcher %r is no regex: %s" % (path, m, e))
+        for h in g.get("hooks") or []:
+            if h.get("type", "command") != "command":
+                continue
+            if "args" in h:
+                out.append([os.path.expanduser(h["command"])] + [str(a) for a in h["args"]])
+            elif bash():
+                out.append([bash(), "-c", h["command"]])
+            else:
+                fail("%s has a command string and no bash is on PATH" % path)
+    if not out:
+        fail("no %s hook in %s matches %s" % (args.event, path, args.tool))
+    return out
+
+
+def once(cmds, data):
+    t = time.perf_counter()
+    ps = [subprocess.Popen(c, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for c in cmds]
+    for p in ps:  # every hook gets its input before any is waited on
+        try:
+            p.stdin.write(data)
+            p.stdin.close()
+        except OSError:  # a hook that exits without reading its input
+            pass
+    for p in ps:
+        try:
+            p.wait(timeout=120)
+        except subprocess.TimeoutExpired:
+            for q in ps:
+                q.kill()
+            fail("a hook ran past 120 s: %s" % " ".join(p.args))
+    return (time.perf_counter() - t) * 1000
+
+
+payload = {"session_id": "hook-bench", "transcript_path": "", "cwd": os.getcwd(), "hook_event_name": args.event}
+payload.update({"tool_name": args.tool, "tool_use_id": args.id, "tool_input": {"command": args.command}}
+               if args.event in TOOL_EVENTS else {"source": "startup"})
+data = json.dumps(payload).encode()
+plan = [(p, argvs(p)) for p in args.settings]  # the same file twice is timed twice
+times = [[] for _ in plan]
+for p, cmds in plan:
+    once(cmds, data)  # warm-up: the OS file cache, Python's .pyc
+for _ in range(args.runs):
+    for i in random.sample(range(len(plan)), len(plan)):
+        times[i].append(once(plan[i][1], data))
+for (p, cmds), ts in zip(plan, times):
+    print("%s: median %d ms (min %d, max %d), %d hooks, %d runs" % (p, statistics.median(ts), min(ts), max(ts), len(cmds), len(ts)))
