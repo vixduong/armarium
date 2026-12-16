@@ -214,6 +214,9 @@ CASES = [  # (name, records, active, expect_block)
     ("a bullet that opens with a marker and prose hides only itself", [asst(RFLOW), asst(text("- ✓ totals reconcile\n- ``` fences close now\n- ✗ `reviewer`: not called"))], False, True),
     ("a fence left open in a quote ends with the quote", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("> ```\n> x\n\n- ✓ gate green: bin/check"))], False, False),
     ("a fence opened on a bullet with its body not indented closes at its marker", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("- ```bash\nmake\n```\n- ✓ gate green: bin/check"))], False, False),
+    ("a marker four spaces deep inside a fence does not close it: the Exit after it is read", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("Here is the section:\n```markdown\n1. Build\n    ```bash\n    make\n    ```\n```\n- ✓ gate green: bin/check"))], False, False),
+    ("nor does one six spaces deep: the ✗ reviewer item after it is read", [asst(RFLOW), asst(text("- ✓ totals reconcile\n```markdown\n1. Build\n      ```bash\n      make\n      ```\n```\n- ✗ `reviewer`: not called"))], False, True),
+    ("a fence opened six spaces deep in a list closes at its own depth", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("1. a\n   - b\n      ```bash\n      make\n      ```\n- ✓ gate green: bin/check"))], False, False),
     # issue #68: an item with a bare name before its mark, or a table row, names an exception like the mark-first item
     ("a ✓ item with its name before the mark names an exception", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("- Gate ✓: green except 2 tests"))], False, True),
     ("a ✓ table row names an exception", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("| Item | Result |\n|---|---|\n| Gate | ✓ green except 2 tests |"))], False, True),
