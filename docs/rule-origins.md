@@ -380,6 +380,12 @@ Round `t1out` of `tools-audit-v1` in `armarium-audits`: scenario `big-output` (a
 |---|---|---|---|
 | `## Tools`, Run/read, no longer sends a folded result to `ctx_search` | The sentence "A result folded into a search pointer → `ctx_search` with the query it gives; rerunning the command folds again" was rarely followed: on the unix machine `ctx_search` came next after 1 of 38 folds in main sessions (`results/local.md` of the kit; issue #37) | `t1out`: `fold-seen` and `answer` are 3/3 in both arms. Median requests are 5 with the sentence and 4 without; median cost is USD 0.241 and 0.227. The 6 sessions hold 8 folds and none called `ctx_search`. No session with the sentence followed it, so the round shows it unused and says nothing about whether `ctx_search` would have been cheaper | The sentence leaves `CLAUDE.md` (115 bytes). `claude-md-audit` counts a fold as handled when the next call slices or searches the saved output or calls `ctx_search`. `pi/AGENTS.md` keeps its own sentence: the kit runs Claude Code arms only |
 
+## Changed after context-mode 2.2.17 (2026-12-16)
+
+| Rule (where) | What happened | Evidence | Change |
+|---|---|---|---|
+| The repl_ pass is gone (`bin/update-plugins.py`; `ctx-repl-pass.mjs` deleted) | The probe in `update-plugins.py` found that context-mode 2.2.17 and 2.2.21 neither deny nor fold a call with a `repl_` id. The plugin now lets those calls through on every install, so the context-mode-pass kits' decision to keep the pass off (1.22× `peak` on a 1 MB file) no longer holds anywhere, and the wrapper could not turn folding back on | the two NOTICE lines of the `update-plugins.py` run on 2026-12-16 | This change removes the wrapper, the probe and `ARMARIUM_CTX_REPL_PASS`. A hook command that is still wrapped goes back to the plugin's own. The 30 s timeout stays: 2.2.21 still ships 5 s. `claude-md-audit` keeps its `peak` check |
+
 ## Still open
 
 Open findings are GitHub issues with the label `audit`: `gh issue list --repo vixduong/armarium-audits --label audit`. Every `/claude-md-audit` run re-checks them against its session (the "Open issues" check of the skill) and files its own one-session findings there.
