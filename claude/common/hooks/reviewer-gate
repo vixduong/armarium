@@ -19,7 +19,7 @@
 # a writer too. shortcut: a generator script (python gen.py) that writes unnamed files goes uncounted; match on the directory if that under-blocks.
 # Not this turn's code: a tracked file the turn edited and put back as HEAD has it (broken to prove a check fires, then
 # restored), an untracked .log or .jsonl only git sees (a log some hook or tool wrote), and a file the turn wrote and deleted
-# again that HEAD never held (a temp copy; armarium-audits #70).
+# again that HEAD does not hold and no commit since the prompt removed (a temp copy; armarium-audits #70).
 # Also step 8's security branch: a security-only reviewer prompt while `git rev-parse origin/HEAD` resolves in cwd, cwd has work the skill can read and no
 # `security-review` call → block once, so the agent runs the skill instead of asserting origin/HEAD is missing.
 # A non-Small code diff whose turn names only prose rows (Agent docs, Writing, Report, ...) also needs the Code row, reviewed
@@ -134,16 +134,26 @@ def restored(path, since):
     except (OSError, subprocess.SubprocessError):
         return False
 
-def deleted(path, said):
-    """Whether file `path` is gone from a folder that is still there, and an input of the turn names it with a delete verb."""
+def deleted(path, verbs):
+    """Whether file `path` is gone from a folder that is still there, and `verbs`, the inputs of the turn that hold a delete verb, name it."""
     d, name = os.path.split(path)
-    return (bool(name) and os.path.isdir(d) and not os.path.lexists(path)
-            and any(name.lower() in s and DELETE.search(s.replace("\\n", "\n")) for s in said))  # a JSON \n back to a newline: `rm` may open a later line
+    return bool(name) and os.path.isdir(d) and not os.path.lexists(path) and name.lower() in verbs
 
-def in_head(path):
-    """Whether HEAD holds file `path`: a tracked file the turn removed is a code deletion. A git error or timeout says yes, so the file counts."""
+def held(path, since):
+    """Whether HEAD holds file `path`, or a commit since the turn's prompt removed it: a tracked file the turn removed is a code deletion.
+    Names are compared without case, since key() lower-cases a path on Windows. A git error or timeout says yes, so the file counts."""
+    d, name = os.path.split(path)
+    def git(*a):  # no lazy fetch: the folder comes from the transcript, and its config could name a remote command
+        return subprocess.run([which("git"), "--literal-pathspecs", "-C", d, *a], capture_output=True, timeout=3, env=dict(os.environ, GIT_NO_LAZY_FETCH="1"))
+    def names(p): return p.stdout.decode("utf-8", "replace").lower().replace("\n", "\0").split("\0")
     try:
-        return subprocess.run([which("git"), "-C", os.path.dirname(path), "cat-file", "-e", "HEAD:./" + os.path.basename(path)], capture_output=True, timeout=3).returncode == 0
+        tree = git("ls-tree", "--name-only", "-z", "HEAD", "./")
+        if tree.returncode or name.lower() in names(tree):
+            return True
+        if since is None:
+            return False
+        gone = git("log", "--since=%d" % (since - 1), "--diff-filter=D", "--relative", "--name-only", "--format=", "-z", "--", ".")
+        return bool(gone.returncode) or name.lower() in names(gone)
     except (OSError, subprocess.SubprocessError):
         return True
 
@@ -248,8 +258,9 @@ try:
         if in_a_repo(path):
             per_file[path] = per_file.get(path, 0) + n
             after_edit = after_edit or reviews > before  # a review came after this edit, as for an inside path
-    for path in [p for p in per_file if deleted(p, said)][:8]:  # a temp file written and deleted again (armarium-audits #70); at most 8 git starts
-        if not in_head(path):
+    verbs = "\n".join(s for s in said if DELETE.search(s.replace("\\n", "\n")))  # one string, so each path costs one scan; a JSON \n back to a newline: `rm` may open a later line of a command
+    for path in [p for p in per_file if deleted(p, verbs)][:8]:  # a temp file written and deleted again (armarium-audits #70); at most 8 paths go to git
+        if not held(path, since):
             del per_file[path]
     in_transcript, all_seen = set(per_file), True  # all_seen: every edit of the turn is a Write/Edit the transcript shows
     if flow and since is not None and trees(data.get("cwd")):
