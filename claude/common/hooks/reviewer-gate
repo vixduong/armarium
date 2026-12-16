@@ -18,7 +18,8 @@
 # A REPL edit()/write() whose path holds no literal file name, or an in-place shell edit (sed -i, --write, git apply), counts as
 # a writer too. shortcut: a generator script (python gen.py) that writes unnamed files goes uncounted; match on the directory if that under-blocks.
 # Not this turn's code: a tracked file the turn edited and put back as HEAD has it (broken to prove a check fires, then
-# restored), and an untracked .log or .jsonl only git sees (a log some hook or tool wrote).
+# restored), an untracked .log or .jsonl only git sees (a log some hook or tool wrote), and a file the turn wrote and deleted
+# again that HEAD never held (a temp copy; armarium-audits #70).
 # Also step 8's security branch: a security-only reviewer prompt while `git rev-parse origin/HEAD` resolves in cwd, cwd has work the skill can read and no
 # `security-review` call → block once, so the agent runs the skill instead of asserting origin/HEAD is missing.
 # A non-Small code diff whose turn names only prose rows (Agent docs, Writing, Report, ...) also needs the Code row, reviewed
@@ -42,6 +43,7 @@ AGENT_TYPE_IN_CODE = re.compile(r"""subagent_type['"]?\s*:\s*['"]([\w:.-]+)['"]"
 UNNAMED_WRITE = re.compile(r"""(?:\btools\.(?:Write|Edit)|(?<![\w.$])(?:edit|write))\(\s*(?![^,)]*['"`](?:[^'"`,)]*/)?[\w.-]+\.\w+['"`])""")  # a REPL edit()/write()/tools.Write/Edit whose path ends in no literal file name
 BULK_SHELL = re.compile(r"""\bsed\b[^|;&\n]*\s(?:-\w*i|--in-place)|\bperl\b[^|;&\n]*\s-\w*i|--write\b|--fix\b|\bgit\s+(?:apply|am|stash\s+(?:pop|apply)|restore)\b"""
                         r"""|\bgit\s+checkout\b[^|;&\n]*\s--(?:\s|$)|\bpatch\s+-|\b(?:prettier|gofmt|black|cargo\s+fmt|go\s+fmt|ruff\s+format)\b|\bcp\s+-\w*[rR]|\bunzip\b|\btar\s+-?\w*x|spotless:apply""")
+DELETE = re.compile(r"\b(?:rm|del|remove-item|unlink|os\.remove|rmtree)\b")  # a delete verb, in an input of the turn that also names the file
 
 def lines(s): return len(str(s or "").splitlines())
 def patch_lines(hunks): return sum(str(l)[:1] in ("+", "-") for h in hunks if isinstance(h, dict) and isinstance(h.get("lines"), list) for l in h["lines"])  # of a Write result's structuredPatch
@@ -131,6 +133,19 @@ def restored(path, since):
         return committed.isdigit() and int(committed) < since - 1  # %ct has no fraction; git_changes allows the same second
     except (OSError, subprocess.SubprocessError):
         return False
+
+def deleted(path, said):
+    """Whether file `path` is gone from a folder that is still there, and an input of the turn names it with a delete verb."""
+    d, name = os.path.split(path)
+    return (bool(name) and os.path.isdir(d) and not os.path.lexists(path)
+            and any(name.lower() in s and DELETE.search(s.replace("\\n", "\n")) for s in said))  # a JSON \n back to a newline: `rm` may open a later line
+
+def in_head(path):
+    """Whether HEAD holds file `path`: a tracked file the turn removed is a code deletion. A git error or timeout says yes, so the file counts."""
+    try:
+        return subprocess.run([which("git"), "-C", os.path.dirname(path), "cat-file", "-e", "HEAD:./" + os.path.basename(path)], capture_output=True, timeout=3).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return True
 
 try:
     data = json.loads(sys.stdin.buffer.read().decode("utf-8"))
@@ -233,6 +248,9 @@ try:
         if in_a_repo(path):
             per_file[path] = per_file.get(path, 0) + n
             after_edit = after_edit or reviews > before  # a review came after this edit, as for an inside path
+    for path in [p for p in per_file if deleted(p, said)][:8]:  # a temp file written and deleted again (armarium-audits #70); at most 8 git starts
+        if not in_head(path):
+            del per_file[path]
     in_transcript, all_seen = set(per_file), True  # all_seen: every edit of the turn is a Write/Edit the transcript shows
     if flow and since is not None and trees(data.get("cwd")):
         try:
