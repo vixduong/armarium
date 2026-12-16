@@ -194,6 +194,13 @@ CASES = [  # (name, records, active, expect_block)
     ("a Flow line in a ~~~ fence is not the turn's", [asst(text("~~~\nFlow: Code flow (`tdd`)\n~~~"))], False, False),
     ("a fenced item that names an exception is an example, not an Exit item", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("- ✓ gate green\n```\n- Gate ✓: green except 2 tests\n```"))], False, False),
     ("a fenced Flow line of another row asks nothing of that row's playbook", [asst(text("Flow: Code flow (`tdd`)\n```\nFlow: Git (x)\n```"), skill("tdd")), asst(DONE)], False, False),
+    ("an Exit that is all in a fence is no Exit", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("```\n- ✓ gate green except 2 tests\n```"))], False, True),
+    ("HK9: ids that only a fenced example holds are missing", [prompt("run it"), asst(UFLOW, BOOK, tool("Bash")), asst(text("- ✓ `ran`: exit 0\n```\n- ✓ `changed`: x\n- ✓ `left`: x\n```"))], False, True),
+    ("a fenced ✗ reviewer item is an example, not the Report row's", [asst(RFLOW), asst(text("- ✓ totals reconcile\n```\n- ✗ `reviewer`: not called\n```"))], False, False),
+    ("a code span of three backticks at a line start opens no fence", [asst(text("```git status``` ran\nFlow: Code flow (`tdd`)")), asst(DONE)], False, True),
+    ("a backtick line inside a ~~~ fence does not close it, and ~~~ does", [asst(text("~~~\n```\n~~~\nFlow: Code flow (`tdd`)")), asst(DONE)], False, True),
+    ("a fence of four backticks holds one of three", [asst(text("````\n```\nFlow: Code flow (`tdd`)\n```\n````"))], False, False),
+    ("a line with text after the marker closes no fence", [asst(text("```\n```python\nFlow: Code flow (`tdd`)\n```"))], False, False),
     # issue #68: an item with a bare name before its mark, or a table row, names an exception like the mark-first item
     ("a ✓ item with its name before the mark names an exception", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("- Gate ✓: green except 2 tests"))], False, True),
     ("a ✓ table row names an exception", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("| Item | Result |\n|---|---|\n| Gate | ✓ green except 2 tests |"))], False, True),

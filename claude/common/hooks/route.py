@@ -53,12 +53,17 @@ def exit_ids(name, path=RULES):
 
 
 def outside_fences(text):
-    """The lines of text outside ``` and ~~~ fences: a Flow line shown as an example is not the reply's own. An unclosed fence runs to the end."""
-    fenced = False
+    """The lines of text outside ``` and ~~~ fences: a Flow line shown as an example is not the reply's own. An unclosed fence runs to the end.
+    As in CommonMark, a fence closes on its own character, at least as many, with nothing after; a ``` line with a later backtick is a code span."""
+    fence = ""
     for ln in text.splitlines():
-        if ln.lstrip().startswith(("```", "~~~")):
-            fenced = not fenced
-        elif not fenced:
+        m = re.match(r"\s*(`{3,}(?=[^`]*$)|~{3,})(.*)", ln)
+        if fence:
+            if m and m.group(1).startswith(fence) and not m.group(2).strip():
+                fence = ""
+        elif m:
+            fence = m.group(1)
+        else:
             yield ln
 
 

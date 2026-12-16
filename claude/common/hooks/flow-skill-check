@@ -222,7 +222,8 @@ if missing:
 final = next((value for kind, value in reversed(events) if kind == "text"), "")
 if isinstance(last, str) and last:
     final = last
-if any(i > turn for i in flows) and not any(("✓" in ln or "✗" in ln) for ln in final.splitlines() if not ln.lstrip().startswith("Flow:")):
+shown = list(route.outside_fences(final))  # a fenced Exit is an example for every check below, as it is for excepted()
+if any(i > turn for i in flows) and not any(("✓" in ln or "✗" in ln) for ln in shown if not ln.lstrip().startswith("Flow:")):
     reasons.append("This turn has a Flow line, but the final reply has no Exit: list the row's Done-when items, "
         "each ✓ with its evidence or ✗ with the reason (CLAUDE.md Exit).")
 if any(i > turn for i in flows):
@@ -233,7 +234,7 @@ if any(i > turn for i in flows):
     turn_flows = [ln for i in flows if i > turn for ln in route.outside_fences(events[i][1]) if ln.lstrip().startswith("Flow:")]
     if any(REPORT_ROW.search(ln) for ln in turn_flows) and ("agent", "reviewer") not in events[turn + 1:] and ("fed", "") not in events[turn + 1:]:  # once a turn
         # the mark of each line that names the reviewer, or the item's id in playbooks/report.md: an Exit item (a bullet or a table row), or any line whose first mark is ✗
-        marks = {m.group(1) for ln in final.splitlines() if re.search(r"\b(?:reviewer|rederived)\b", ln) and not ln.lstrip().startswith("Flow:")
+        marks = {m.group(1) for ln in shown if re.search(r"\b(?:reviewer|rederived)\b", ln) and not ln.lstrip().startswith("Flow:")
                  for m in [ITEM.match(ln) or re.match(r"\s*\|[^✓✗]*([✓✗])", ln) or re.match(r"[^✓✗]*(✗)", ln)] if m}
         # ✗: owed and not made. ✓ with no reviewer call in the whole session: "not needed" on a miscount (kit round c4: "34 lines, only 2 source files")
         # shortcut: a reply that leaves the reviewer item out passes; upgrade when a kit round shows that miss
@@ -249,7 +250,7 @@ if any(i > turn for i in flows):
     if unread:
         reasons.append("The Flow line names a row whose steps are in a playbook (%s, at the path its Route row gives), and that file has not been read "
             "since the last compaction: read it now and follow it." % ", ".join("`playbooks/%s`" % n for n in unread))
-    marked = [ln for ln in final.splitlines() if "✓" in ln or "✗" in ln]
+    marked = [ln for ln in shown if "✓" in ln or "✗" in ln]
     for n in sorted(named):  # HK9: the Exit carries one marked line for each id of the playbook's Exit items, the id being the line's first word
         missing = [i for i in route.exit_ids(n) if not any(re.match(r"[\s|>*_`✓✗\d.-]*%s(?![\w-])" % re.escape(i), ln, re.I) for ln in marked)]
         if missing:
