@@ -1,8 +1,0 @@
-{
-  "name": "armarium-pi",
-  "private": true,
-  "type": "module",
-  "pi": {
-    "extensions": ["./armarium-pi/index.ts"]
-  }
-}
