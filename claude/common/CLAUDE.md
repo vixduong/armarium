@@ -48,7 +48,7 @@ DRY/KISS/YAGNI/SSOT. Ask before destructive.
 5. **Delegate**: per `## Subagents`. A subagent runs steps 3, 6, 7 only. Plan spans ≥2 independent layers and >10 files → one `worker` per layer, plan as contract.
 6. **TDD**: each behavior's failing test is seen red before its code, fix rounds included; the `tdd` skill is required only when step 1's track names it. Happy + fail + the edge cases that apply (empty/null/boundary/concurrency/tz/unicode/overflow/permission/network/partial). Pure presentation is checked by eye per `rules/frontend.md`. The test lives in the repo's test tree and goes into the same commit as the code; a script in `/tmp` or the scratchpad is not a test.
 7. **Verify**: the gate command passes; re-run the step 3 search: every site updated; UI change → screenshots per `rules/frontend.md`; rendered video → frames per `rules/video.md`. Fail → fix root cause.
-8. **Review**: after 7 is green, per `~/.claude/playbooks/code-review.md` (read it first): which reviews the diff owes, on which model, and what a P0 or P1 costs.
+8. **Review**: after 7 is green, per `~/.claude/playbooks/code-review.md` (read it first): which reviews the diff owes and what a P0 or P1 costs.
 
 **New gate** for a stack or medium: `~/.claude/rules/<name>.md`, `paths:` frontmatter, first line names the toolchain skill to invoke FIRST if the stack has one (design skills stay optional), then a numbered self-check; add its row to Route.
 
@@ -67,6 +67,7 @@ Main = coordinator: integrates + verifies. Agents pin `model`+`effort`; changing
 - **Wait**: next step needs the result → run the agent in the foreground. In a REPL, `tools.Agent` returns at launch (`async_launched`): end the script and `Poll`; the report arrives as an agent message. `ScheduleWakeup` belongs to `/loop` only.
 - **Prompt**: self-contained, <500 tok: goal + named files/symbols + constraint + acceptance check + return format. A diff goes in as a range the agent runs (`git diff <base> <sha>`; uncommitted work → the SHA `python3 -I ~/.claude/bin/snapshot.py` (Windows: `python`) prints, so later edits leave the range fixed), never pasted: output hooks shorten pasted text. A claim resting on a web page → save the page to the scratchpad and name its path: `reviewer` and `oracle` have no web tool.
 - **Pick** by description: `explorer` over `Explore`; `Plan` = steps, `oracle` = decisions (~once per run, own Fable limit).
+- **Effort** of every `reviewer` and `oracle` call, a subagent's included: main session on opus or fable above medium → pass its `effort`; otherwise → the agent's default. `reviewer`: hard to undo (auth/permission, secrets, money, migration), or a review missed a bug → one level above that.
 - **Report = claim**: check the diff, re-run cited evidence, confirm the acceptance check passed.
 
 ## Replies
