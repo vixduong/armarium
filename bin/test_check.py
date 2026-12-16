@@ -322,6 +322,10 @@ DSTROKE = "docs/" + chr(0x110) + ".md"
 case("an intent-to-add file with a non-ASCII name is named, no traceback", 1, "is intent-to-add", absent="Traceback",
      files=dict(TWIN, **{DSTROKE: "x\n"}), pre=stage_ita(["claude/common/CLAUDE.md", "pi/AGENTS.md"], DSTROKE))
 
+# a commit from a linked worktree exports GIT_DIR to the hook, and it beats the `git -C <temp repo>` of a self-test (armarium-audits#69)
+case("a self-test sees no GIT_ variable", 0, "check: ok", env={"GIT_DIR": "x", "GIT_INDEX_FILE": "x", "GIT_WORK_TREE": "x"},
+     files={"claude/common/hooks/test_env.py": "import os, sys\nsys.exit(str([k for k in os.environ if k.startswith('GIT_')]) if any(k.startswith('GIT_') for k in os.environ) else 0)\n"})
+
 # a self-test that hangs must not hang the commit: it is cut off and reported
 case("a self-test that hangs is cut off and fails the gate", 1, "test_hang.py timed out", env={"CHECK_TEST_TIMEOUT": "1"},
      files={"claude/common/hooks/test_hang.py": "import time\ntime.sleep(30)\n"})

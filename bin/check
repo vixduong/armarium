@@ -65,7 +65,8 @@ def self_test(t):
     # and a temp folder of its own, removed after the run: what the tests leave behind piled up in the system one
     tmp = tempfile.mkdtemp()
     with tempfile.TemporaryDirectory() as home:
-        env = dict(os.environ, HOME=home, USERPROFILE=home, TMPDIR=tmp, TEMP=tmp, TMP=tmp)  # expanduser reads HOME on unix, USERPROFILE on Windows
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}  # a commit in a linked worktree exports GIT_DIR, which beats the `git -C <temp repo>` of a self-test
+        env.update(HOME=home, USERPROFILE=home, TMPDIR=tmp, TEMP=tmp, TMP=tmp)  # expanduser reads HOME on unix, USERPROFILE on Windows
         try:
             return subprocess.run([sys.executable, "-I", t], capture_output=True, text=True, timeout=TEST_TIMEOUT, env=env)
         except subprocess.TimeoutExpired:
