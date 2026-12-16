@@ -32,6 +32,10 @@ CASES = [  # (name, records, active, expect_block)
     ("big write, reviewer after", [asst(FLOW, write("/r/index.html", 250)), asst(agent("reviewer")), asst(text("done"))], False, False),
     ("medium write is not Small: needs a review", [asst(FLOW, write("/r/index.html", 150)), asst(text("done"))], False, True),
     ("small write", [asst(FLOW, write("/r/index.html", 60)), asst(text("done"))], False, False),
+    # issue #68: a Flow line inside a fenced example is not the turn's
+    ("a fenced Flow line is no Flow line: no review owed", [asst(text("The form:\n```\nFlow: Code, Git (`tdd`)\n```"), write("/r/index.html", 250)), asst(text("done"))], False, False),
+    ("a Flow line after a closed fence still owes the review", [asst(text("```\nexample\n```\nFlow: Code flow"), write("/r/index.html", 250)), asst(text("done"))], False, True),
+    ("a ~~~ fence hides a Flow line too", [asst(text("~~~\nFlow: Code flow\n~~~"), write("/r/index.html", 250)), asst(text("done"))], False, False),
     ("3 files is not Small", [asst(FLOW, *(write("/r/f%d.js" % i, 5) for i in range(3))), asst(text("done"))], False, True),
     ("2 small files", [asst(FLOW, *(write("/r/f%d.js" % i, 5) for i in range(2))), asst(text("done"))], False, False),
     ("reviewer before the only edits does not count", [asst(FLOW, agent("reviewer")), asst(write("/r/index.html", 250)), asst(text("done"))], False, True),

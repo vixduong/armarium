@@ -197,6 +197,45 @@ CASES = [  # (name, records, active, expect_block)
     ("prose that mentions ✓ is not an Exit item", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("- Fix 2: the hook blocks a ✓ item that says but\n- ✓ gate green: bin/check"))], False, False),
     ("a bold ✓ item still counts", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("- **✓ red first**, but not the SQL"))], False, True),
     ("a keyword inside backticks is code", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("- ✓ red: the test for `except OSError` failed first"))], False, False),
+    # issue #68: a fenced example of a Flow line or an Exit list is no Flow line and no Exit item
+    ("a Flow line inside a fence is not the turn's", [asst(text("The forms:\n```\nFlow: Code, Git (`tdd`; ticket 123)\n- ✓ `gate`: green\n```"))], False, False),
+    ("a fenced Flow line beside the real one asks nothing of its skills", [asst(text("Flow: Code flow (`tdd`)\n```\nFlow: Code flow (`lean-build`)\n```"), skill("tdd")), asst(DONE)], False, False),
+    ("a Flow line after a closed fence is still checked", [asst(text("```\nexample\n```\nFlow: Code flow (`tdd`)")), asst(DONE)], False, True),
+    ("a Flow line in a ~~~ fence is not the turn's", [asst(text("~~~\nFlow: Code flow (`tdd`)\n~~~"))], False, False),
+    ("a fenced item that names an exception is an example, not an Exit item", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("- ✓ gate green\n```\n- Gate ✓: green except 2 tests\n```"))], False, False),
+    ("a fenced Flow line of another row asks nothing of that row's playbook", [asst(text("Flow: Code flow (`tdd`)\n```\nFlow: Git (x)\n```"), skill("tdd")), asst(DONE)], False, False),
+    ("an Exit that is all in a fence is no Exit", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("```\n- ✓ gate green except 2 tests\n```"))], False, True),
+    ("HK9: ids that only a fenced example holds are missing", [prompt("run it"), asst(UFLOW, BOOK, tool("Bash")), asst(text("- ✓ `ran`: exit 0\n```\n- ✓ `changed`: x\n- ✓ `left`: x\n```"))], False, True),
+    ("a fenced ✗ reviewer item is an example, not the Report row's", [asst(RFLOW), asst(text("- ✓ totals reconcile\n```\n- ✗ `reviewer`: not called\n```"))], False, False),
+    ("a code span of three backticks at a line start opens no fence", [asst(text("```git status``` ran\nFlow: Code flow (`tdd`)")), asst(DONE)], False, True),
+    ("a backtick line inside a ~~~ fence does not close it, and ~~~ does", [asst(text("~~~\n```\n~~~\nFlow: Code flow (`tdd`)")), asst(DONE)], False, True),
+    ("a fence of four backticks holds one of three", [asst(text("````\n```\nFlow: Code flow (`tdd`)\n```\n````"))], False, False),
+    ("a line with text after the marker closes no fence", [asst(text("```\n```python\nFlow: Code flow (`tdd`)\n```"))], False, False),
+    ("a fence opened on a list line closes at its indented closer", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("1. ```bash\n   make\n   ```\n2. ✓ gate green: bin/check"))], False, False),
+    ("a ✗ reviewer item after a fence opened on a bullet is still read", [asst(RFLOW), asst(text("- ✓ totals reconcile\n- ```text\n  sample\n  ```\n- ✗ `reviewer`: not called"))], False, True),
+    ("a bullet with a marker inside a fence does not close it", [asst(text("```\n- ```\nFlow: Code flow (`tdd`)\n```"))], False, False),
+    ("an Exit that is all in a quoted fence is no Exit", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("> ```\n> - ✓ gate green\n> ```"))], False, True),
+    ("a fenced ✗ item does not stand for the skill call", [asst(FLOW), asst(text("- ✓ gate green\n```\n- ✗ `tdd`: x\n- ✗ `lean-build`: x\n```"))], False, True),
+    ("a Unicode line separator inside a line starts no fence", [asst(RFLOW), asst(text("- ✓ totals reconcile\nsee below" + chr(0x2028) + "```\n- ✗ `reviewer`: not called"))], False, True),
+    ("a closed fence before a real Exit leaves it read", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("Ran:\n```bash\nmake test\n```\n- ✓ gate green: bin/check"))], False, False),
+    ("a quoted marker inside a fence does not close it: the ✗ reviewer item after it is read", [asst(RFLOW), asst(text("- ✓ totals reconcile\n```markdown\n> ```\nx\n```\n- ✗ `reviewer`: not called"))], False, True),
+    ("an Exit in a quote inside a fence is no Exit", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("```markdown\n> ```\n> - ✓ gate green\n> ```\n```"))], False, True),
+    ("a prompt line with a marker inside a fence leaves the Exit after it read", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("```pycon\n>>> ```\n```\n- ✓ gate green: bin/check"))], False, False),
+    ("a bullet that opens with a marker and prose hides only itself", [asst(RFLOW), asst(text("- ✓ totals reconcile\n- ``` fences close now\n- ✗ `reviewer`: not called"))], False, True),
+    ("a fence left open in a quote ends with the quote", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("> ```\n> x\n\n- ✓ gate green: bin/check"))], False, False),
+    ("a fence opened on a bullet with its body not indented closes at its marker", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("- ```bash\nmake\n```\n- ✓ gate green: bin/check"))], False, False),
+    ("a marker four spaces deep inside a fence does not close it: the Exit after it is read", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("Here is the section:\n```markdown\n1. Build\n    ```bash\n    make\n    ```\n```\n- ✓ gate green: bin/check"))], False, False),
+    ("nor does one six spaces deep: the ✗ reviewer item after it is read", [asst(RFLOW), asst(text("- ✓ totals reconcile\n```markdown\n1. Build\n      ```bash\n      make\n      ```\n```\n- ✗ `reviewer`: not called"))], False, True),
+    ("a fence opened six spaces deep in a list closes at its own depth", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("1. a\n   - b\n      ```bash\n      make\n      ```\n- ✓ gate green: bin/check"))], False, False),
+    # issue #68: an item with a bare name before its mark, or a table row, names an exception like the mark-first item
+    ("a ✓ item with its name before the mark names an exception", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("- Gate ✓: green except 2 tests"))], False, True),
+    ("a ✓ table row names an exception", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("| Item | Result |\n|---|---|\n| Gate | ✓ green except 2 tests |"))], False, True),
+    ("a ✓ table row with the mark in its own cell names an exception", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("| Gate | ✓ | green except 2 tests |"))], False, True),
+    ("a bare-name ✓ item with no exception passes", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("- Gate ✓: 31 tests, 0 skipped"))], False, False),
+    ("a ✓ table row with no exception passes", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("| Gate | ✓ | 31 tests, 0 skipped |"))], False, False),
+    ("a bare-name ✗ item may name an exception", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("- Gate ✗: green except 2 tests\n- Red ✓: first"))], False, False),
+    ("a ✗ table row may name an exception", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("| Gate | ✗ | green except 2 tests |\n| Red | ✓ | first |"))], False, False),
+    ("a sentence with ✓ and but is no item", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("The gate ✓ passed but slowly.\n- ✓ gate green: bin/check"))], False, False),
     ("a Report turn that lists the reviewer call as ✗ is sent back to make it", [asst(RFLOW), asst(text("- ✓ totals reconcile\n- ✗ `reviewer` re-derived the numbers: not called, one source"))], False, True),
     ("a Report turn with the reviewer call made", [asst(RFLOW, agent("reviewer")), asst(text("- ✓ `reviewer` re-derived the totals"))], False, False),
     ("a ✗ reviewer item after the call was made", [asst(RFLOW, agent("reviewer")), asst(text("- ✗ `reviewer` found a P1 that needs the owner"))], False, False),
@@ -341,6 +380,8 @@ SLOW = [("git options repeated", "git" + " -C git" * 20000), ("a command start b
 for name, cmd in SLOW:
     t0 = time.time(); run([prompt("commit it"), asst(GFLOW, bash(cmd)), asst(DONE)]); dt = time.time() - t0
     if dt > 3: fails += 1; print("FAIL HK3 on a long input, %s: %.1f s" % (name, dt))
+t0 = time.time(); run([asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("- ✓ gate green\n- " + " " * 6000 + "x"))]); dt = time.time() - t0  # issue #68: the name before a mark starts on a non-space
+if dt > 3: fails += 1; print("FAIL an Exit bullet with a long run of spaces: %.1f s" % dt)
 # HK3: an op under 3000 levels of nesting is read where this Python's json can read the record (the limit is the build's: Windows stops near 3000);
 # where it cannot, the record is skipped and the hook says so
 deep_line = '{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":' + '{"a":' * 3000 + '{"command":"git commit -m x"}' + '}' * 3000 + '}]}}'
@@ -398,5 +439,5 @@ TABLE = route.rows()
 for rest, want in IDS:
     got = route.ids(rest, TABLE)
     if got != want: fails += 1; print("FAIL route.ids(%r) = %r, want %r" % (rest, got, want))
-print("FAILS", fails, "of", len(CASES) + 23 + len(SLOW) + len(IDS))
+print("FAILS", fails, "of", len(CASES) + 24 + len(SLOW) + len(IDS))
 sys.exit(1 if fails else 0)

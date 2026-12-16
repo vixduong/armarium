@@ -8,7 +8,8 @@ spaced dash and free text. A row id inside a detail is not a row. A row whose Ta
 may be spelled that way too, and so may a row by the long name its Task cell opens with (`Plan or spec only`, `Report, analysis`; labels()), or by `Code flow` or `Question answered in chat` (ALIASES). Any other line gives [], and the caller judges it by the old row names. A file that
 is missing or cannot be decoded gives {} and so []. playbooks(): {id: file name} for the rows whose Flow cell names a
 file under playbooks/ (`read `~/.claude/playbooks/unlisted.md` first`): the row's steps live in that file (issue #46).
-exit_ids(name): the ids of that playbook's Exit items, its bullets that open with `id`: (HK9)."""
+exit_ids(name): the ids of that playbook's Exit items, its bullets that open with `id`: (HK9).
+outside_fences(text): the lines of a reply outside fenced code blocks, where the hooks look for Flow lines and Exit items (issue #68)."""
 import os, re
 
 RULES = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "CLAUDE.md")  # repo and ~/.claude alike
@@ -54,6 +55,26 @@ def exit_ids(name, path=RULES):
 
 
 ALIASES = {"Code flow": "Code", "Question answered in chat": "Question"}  # spellings the table lacks: the Flow cell's name, and the chat row's older one
+
+
+def outside_fences(text):
+    """The lines of text outside ``` and ~~~ fences: a Flow line shown as an example is not the reply's own. An unclosed fence runs to the end.
+    A fence closes on its own character, at least as many, with nothing after, in the same quote and at most 3 columns deeper (CommonMark); a ``` line
+    with a later backtick is a code span. Looser than CommonMark: a body not indented under the bullet that opened its fence stays in the fence."""
+    fence, depth, inner, col = "", 0, 0, 0  # the open fence's marker, its quote depth, the column its list item's content starts at, its own column
+    for ln in re.split(r"\r\n|\r|\n", text):  # splitlines() also breaks at the Unicode line separators
+        pre, item, mark, rest = re.match(r"([\s>]*)((?:[-*+]|\d{1,9}[.)])\s+)?(?:(`{3,}(?=[^`]*$)|~{3,})(.*))?", ln).groups()
+        quotes = pre.count(">")
+        if quotes < depth or (item and len(pre) < inner):  # the quote ended, or the list's next item began: so did a fence opened in it
+            fence, depth, inner = "", 0, 0
+        if fence:
+            if mark and not item and quotes == depth and len(pre) <= col + 3 and mark.startswith(fence) and not rest.strip():
+                fence, depth, inner = "", 0, 0
+        elif mark:
+            col = len(pre + (item or ""))
+            fence, depth, inner = mark, quotes, col if item else 0
+        else:
+            yield ln
 
 
 def ids(rest, table, names=None):
