@@ -94,6 +94,12 @@ r = run([asst(text("Flow: Agent docs and UI"), write("/r/convert.py", 250)), ass
 if not blocked(r): fails += 1; print("FAIL a free-form prose line with an id word later is judged as before (prose only): %s" % (r,))
 r = run([asst(text("Flow: Agent docs + UI"), write("/r/convert.py", 250)), asst(agent("reviewer")), asst(text("done"))])  # S6: a row spelled as its Task cell opens is the closed form
 if blocked(r): fails += 1; print("FAIL a row by its label joined to the UI row names a code row: %s" % (r,))
+r = run([asst(text("Flow: Agent docs (three lines) · Code (one script) · Git (commit)"), write("/r/convert.py", 250)), asst(agent("reviewer")), asst(text("done"))])  # each row with its detail in parentheses
+if blocked(r): fails += 1; print("FAIL the Code row after a prose row's detail in parentheses is read: %s" % (r,))
+r = run([asst(text("Flow: Writing (no Code row here)"), write("/r/convert.py", 250)), asst(agent("reviewer")), asst(text("done"))])
+if not blocked(r): fails += 1; print("FAIL a row id inside a detail is not a row (prose only): %s" % (r,))
+r = run([asst(text("Flow: Writing (the post), code samples later"), write("/r/convert.py", 250)), asst(agent("reviewer")), asst(text("done"))])
+if not blocked(r): fails += 1; print("FAIL free text after a detail and a separator is not a row (prose only): %s" % (r,))
 with tempfile.TemporaryDirectory() as tree:  # a CLAUDE.md the hook cannot decode: no rows, the old names still judge, and the hook does not crash
     os.makedirs(os.path.join(tree, "hooks"))
     for name in ("reviewer-gate", "route.py", "path_only.py"): shutil.copy(os.path.join(os.path.dirname(HOOK), name), os.path.join(tree, "hooks", name))
