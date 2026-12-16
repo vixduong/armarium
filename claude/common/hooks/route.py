@@ -2,8 +2,9 @@
 rows(): {id: kind}. A row's id is the first word of its Task cell (Code, Git, Plan, UI, Report, Agent, Question, ...). Its
 kind comes from its Flow cell: 'code' (the Code flow), 'chat' (answer directly), 'prose' (Deliverable flow, or Code flow
 steps only), '' (anything else: the Git row). ids(rest, table): the row ids of a Flow line in the closed form,
-`Flow: Writing, Code (free text)`: ids as the table spells them, joined by , + · ; or |, then the end of the line, or
-( : → or a spaced dash and free text. A row whose Task cell opens with several words before a colon (`Agent docs: ...`)
+`Flow: Writing, Code (free text)`: ids as the table spells them, each with or without a detail in one pair of
+parentheses (`Writing (the post) · Code (the fix)`), joined by , + · ; or |, then the end of the line, or ( : → or a
+spaced dash and free text. A row id inside a detail is not a row. A row whose Task cell opens with several words before a colon (`Agent docs: ...`)
 may be spelled that way too (labels()). Any other line gives [], and the caller judges it by the old row names. A file that
 is missing or cannot be decoded gives {} and so []. playbooks(): {id: file name} for the rows whose Flow cell names a
 file under playbooks/ (`read `~/.claude/playbooks/unlisted.md` first`): the row's steps live in that file (issue #46).
@@ -56,5 +57,6 @@ def ids(rest, table, names=None):
         return []
     names = {a: i for a, i in (labels() if names is None else names).items() if i in table}
     one = r"[`*]*(%s)[`*]*" % "|".join(sorted(map(re.escape, list(table) + list(names)), key=len, reverse=True))
-    m = re.match(r"\s*%s(?:\s*[,+·;|]\s*%s)*(?:\s*(?:$|[(:→])|\s+[—–-])" % (one, one.replace("(", "(?:", 1)), rest)
-    return [names.get(x, x) for x in re.findall(one, m.group(0))] if m else []
+    row = one + r"(?:\s*\([^()\n]*\))?"  # shortcut: a detail that holds a parenthesis ends the ids there, upgrade when a kit round shows that line
+    m = re.match(r"\s*%s(?:\s*[,+·;|]\s*%s)*(?:\s*(?:$|[(:→])|\s+[—–-])" % (row, row.replace("(", "(?:", 1)), rest)
+    return [names.get(x, x) for x in re.findall(one, re.sub(r"\([^()\n]*\)", "", m.group(0)))] if m else []
