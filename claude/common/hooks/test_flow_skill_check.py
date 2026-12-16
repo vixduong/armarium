@@ -383,14 +383,14 @@ for depth in (110000, 200000):
     t.write(json.dumps(asst(DONE))); t.close()
     p = subprocess.run([sys.executable, HOOK], input=json.dumps({"transcript_path": t.name}), capture_output=True, text=True, encoding="utf-8", env=ENV)
     if "nested too deep" not in p.stderr: fails += 1; print("FAIL a record nested %d levels deep is skipped without a stderr line" % depth, p.stderr[:120])
-# issue #68, option B: route.ids reads the long names; every line it read before reads the same
+# issue #68, option B: route.ids reads the long names; a line it read before reads the same, or more rows when a long name follows a detail
 sys.path.insert(0, os.path.dirname(HOOK)); import route
 IDS = [  # (the text after `Flow:`, its ids)
     ("Plan or spec only (x)", ["Plan"]), ("Question or research answered in chat", ["Question"]), ("Question answered in chat", ["Question"]),
     ("Code flow (`tdd`)", ["Code"]), ("Report, analysis, Writing, doc, message (x)", ["Report", "Writing"]),
     ("Report, analysis (the post) · Git (pull)", ["Report", "Git"]), ("Writing, doc, message + Code flow", ["Writing", "Code"]),
     ("Writing, Code (`tdd`)", ["Writing", "Code"]), ("Agent docs (x)", ["Agent"]), ("Agent docs + UI", ["Agent", "UI"]), ("Question (not the Writing row)", ["Question"]),
-    ("Writing (no Code row here)", ["Writing"]), ("Git (pull) · Unlisted (Windows verify)", ["Git", "Unlisted"]), ("Unlisted: no row above fits", ["Unlisted"]),
+    ("Writing (no Code row here)", ["Writing"]), ("Git (pull) · Unlisted (Windows verify)", ["Git", "Unlisted"]), ("Git (pull) · Report, analysis (x)", ["Git", "Report"]), ("Unlisted: no row above fits", ["Unlisted"]),
     ("Code flow steps 1, 3, 4", []), ("Report, analysis of Q3", []), ("Writing, doc, message of the post", []), ("Question or research", []),
     ("Plan the migration, then surgical-patch", []), ("Plan or spec", []), ("Code flow + UI row (`lean-build`)", []), ("code flow (x)", []), ("Writing, code samples for the post", []),
 ]
