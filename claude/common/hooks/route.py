@@ -8,7 +8,7 @@ may be spelled that way too (labels()). Any other line gives [], and the caller 
 is missing or cannot be decoded gives {} and so []. playbooks(): {id: file name} for the rows whose Flow cell names a
 file under playbooks/ (`read `~/.claude/playbooks/unlisted.md` first`): the row's steps live in that file (issue #46).
 exit_ids(name): the ids of that playbook's Exit items, its bullets that open with `id`: (HK9).
-outside_fences(text): the lines of a reply outside fenced code blocks, where the hooks look for Flow lines (issue #68)."""
+outside_fences(text): the lines of a reply outside fenced code blocks, where the hooks look for Flow lines and Exit items (issue #68)."""
 import os, re
 
 RULES = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "CLAUDE.md")  # repo and ~/.claude alike
@@ -56,13 +56,13 @@ def outside_fences(text):
     """The lines of text outside ``` and ~~~ fences: a Flow line shown as an example is not the reply's own. An unclosed fence runs to the end.
     As in CommonMark, a fence closes on its own character, at least as many, with nothing after; a ``` line with a later backtick is a code span."""
     fence = ""
-    for ln in text.splitlines():
-        m = re.match(r"\s*(`{3,}(?=[^`]*$)|~{3,})(.*)", ln)
+    for ln in re.split(r"\r\n|\r|\n", text):  # splitlines() also breaks at the Unicode line separators
+        m = re.match(r"[\s>]*((?:[-*+]|\d{1,9}[.)])\s+)?(`{3,}(?=[^`]*$)|~{3,})(.*)", ln)  # in a quote or on a list line too
         if fence:
-            if m and m.group(1).startswith(fence) and not m.group(2).strip():
+            if m and not m.group(1) and m.group(2).startswith(fence) and not m.group(3).strip():
                 fence = ""
         elif m:
-            fence = m.group(1)
+            fence = m.group(2)
         else:
             yield ln
 

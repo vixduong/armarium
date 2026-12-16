@@ -5,7 +5,7 @@
 # (disable-model-invocation: true), which the model cannot call. A `Flow: answer directly` line needs no Exit
 # while its turn calls no tool (issue #41, K1); with a tool call it is a Flow line like any other. The chat row is also
 # named by its id, the first word of its Route row (`Flow: Question`; route.py, issue #41, K2).
-# Only Flow lines after the last user message are checked; a Flow line inside a fenced code block is an example, not one of them (issue #68). Blocks once; stop_hook_active lets the retry through,
+# Only Flow lines after the last user message are checked; a Flow line or Exit item inside a fenced code block is an example and not read (issue #68). Blocks once; stop_hook_active lets the retry through,
 # but for the Report row's reviewer call, which may block one retry (never after its own feedback).
 # A turn with a Flow line must also end on a reply holding a ✓ or ✗ line: the Exit's Done-when list. A ✓ item (its line, with the mark first or after its name, or a table row,
 # and indented sub-bullets) that names an exception blocks: CLAUDE.md Exit makes it ✗. A turn whose cwd repo changed
@@ -209,7 +209,7 @@ def satisfied(n, at):
             return True
         if kind == "slash" and value == n and before < i < at:
             return True
-        if kind == "text" and i >= at and any("✗" in ln and n in NAME.findall(ln) for ln in value.splitlines() if not ln.lstrip().startswith("Flow:")):
+        if kind == "text" and i >= at and any("✗" in ln and n in NAME.findall(ln) for ln in route.outside_fences(value) if not ln.lstrip().startswith("Flow:")):
             return True
     return False
 
