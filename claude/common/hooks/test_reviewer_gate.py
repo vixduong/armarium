@@ -98,7 +98,7 @@ r = run([asst(text("Flow: Agent docs (three lines) · Code (one script) · Git (
 if blocked(r): fails += 1; print("FAIL the Code row after a prose row's detail in parentheses is read: %s" % (r,))
 r = run([asst(text("Flow: Writing (no Code row here)"), write("/r/convert.py", 250)), asst(agent("reviewer")), asst(text("done"))])
 if not blocked(r): fails += 1; print("FAIL a row id inside a detail is not a row (prose only): %s" % (r,))
-r = run([asst(text("Flow: Writing (the post), code samples later"), write("/r/convert.py", 250)), asst(agent("reviewer")), asst(text("done"))])
+r = run([asst(text("Flow: Writing (the post), Code samples later"), write("/r/convert.py", 250)), asst(agent("reviewer")), asst(text("done"))])
 if not blocked(r): fails += 1; print("FAIL free text after a detail and a separator is not a row (prose only): %s" % (r,))
 with tempfile.TemporaryDirectory() as tree:  # a CLAUDE.md the hook cannot decode: no rows, the old names still judge, and the hook does not crash
     os.makedirs(os.path.join(tree, "hooks"))
