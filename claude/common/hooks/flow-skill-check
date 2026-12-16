@@ -5,9 +5,9 @@
 # (disable-model-invocation: true), which the model cannot call. A `Flow: answer directly` line needs no Exit
 # while its turn calls no tool (issue #41, K1); with a tool call it is a Flow line like any other. The chat row is also
 # named by its id, the first word of its Route row (`Flow: Question`; route.py, issue #41, K2).
-# Only Flow lines after the last user message are checked. Blocks once; stop_hook_active lets the retry through,
+# Only Flow lines after the last user message are checked; a Flow line inside a fenced code block is an example, not one of them (issue #68). Blocks once; stop_hook_active lets the retry through,
 # but for the Report row's reviewer call, which may block one retry (never after its own feedback).
-# A turn with a Flow line must also end on a reply holding a ✓ or ✗ line: the Exit's Done-when list. A ✓ item (its line
+# A turn with a Flow line must also end on a reply holding a ✓ or ✗ line: the Exit's Done-when list. A ✓ item (its line, with the mark first or after its name, or a table row,
 # and indented sub-bullets) that names an exception blocks: CLAUDE.md Exit makes it ✗. A turn whose cwd repo changed
 # files the frontend gate's `paths:` cover, minus test, mock, story and e2e files, (commits since the prompt, or dirty files touched since) needs `UI` on its Flow line.
 # A Report turn whose Exit lists the `reviewer` call as ✗ with no such Agent call in the turn is sent back once to make it.
@@ -28,6 +28,8 @@ SLASH = re.compile(r"\s*(?:<command-message>[^<]*</command-message>\s*)?<command
 NAME = re.compile(r"`([\w.-]+)`")
 EXCEPTION = re.compile(r"(?<!\w)(?:except|but|unless|apart from|(?<!loại )trừ|nhưng)(?!\w)", re.I)  # not "only": the Git row's Done-when says it
 ITEM = re.compile(r"\s*(?:(?:[-*]|\d+\.)\s*)?(?:\*\*\s*)?([✓✗])")  # an Exit item starts with its mark; prose may quote one
+NAMED_ITEM = re.compile(r"\s*(?:[-*]|\d+\.)\s+(?:\*\*\s*)?[\w .-]{1,40}?\*{0,2}\s*([✓✗])")  # a bullet with its name before the mark: `- Gate ✓: ...`
+ROW_ITEM = re.compile(r"\s*\|[^✓✗]*([✓✗])")  # a table row: the first mark in it
 EXCLUSIONS = re.compile(r"exclu|loại trừ", re.I)  # the Report row's "exclusions stated" item lists what it excludes
 USER_ONLY = re.compile(r"^disable-model-invocation:\s*true\s*$", re.M)
 PLAYBOOK = re.compile(r"playbooks/([\w.-]+\.md)")
@@ -80,11 +82,11 @@ def checked(n):
 FRONTEND = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "rules", "frontend.md")  # repo and ~/.claude alike
 
 def excepted(reply):
-    """The ✓ items of an Exit list that name an exception, on their line or in an indented sub-bullet."""
+    """The ✓ items of an Exit list that name an exception, on their line or in an indented sub-bullet. An item opens with its mark, or has its name before the mark (`- Gate ✓: ...`), or is a table row."""
     item, bad = None, []
     for ln in reply.splitlines():
         ln = re.sub(r"`[^`]*`", "", ln)  # code spans hold keywords, not exceptions
-        mark = ITEM.match(ln)
+        mark = ITEM.match(ln) or NAMED_ITEM.match(ln) or ROW_ITEM.match(ln)
         if mark:
             item = ln.strip() if mark.group(1) == "✓" and not EXCLUSIONS.search(ln) else None
             if item and EXCEPTION.search(ln):
@@ -191,7 +193,7 @@ flows, last_flow = [], {}  # event index of every Flow line; name -> index of th
 for i, (kind, value) in enumerate(events):
     if kind != "text":
         continue
-    for ln in value.splitlines():
+    for ln in route.outside_fences(value):
         rest = ln.split("Flow:", 1)[1].strip() if ln.lstrip().startswith("Flow:") else ""
         chat = rest.lower().startswith("answer directly") or [TABLE[i] for i in route.ids(rest, TABLE)] == ["chat"]
         if ln.lstrip().startswith("Flow:") and (not chat or (i > turn and tools_in_turn)):  # the chat row needs no Exit while its turn calls no tool
@@ -228,7 +230,7 @@ if any(i > turn for i in flows):
     if bad:
         reasons.append("A ✓ item names an exception (%s); per CLAUDE.md Exit an item with any exception is ✗, "
             "the exception its reason." % "; ".join('"%s"' % b[:80] for b in bad))
-    turn_flows = [ln for i in flows if i > turn for ln in events[i][1].splitlines() if ln.lstrip().startswith("Flow:")]
+    turn_flows = [ln for i in flows if i > turn for ln in route.outside_fences(events[i][1]) if ln.lstrip().startswith("Flow:")]
     if any(REPORT_ROW.search(ln) for ln in turn_flows) and ("agent", "reviewer") not in events[turn + 1:] and ("fed", "") not in events[turn + 1:]:  # once a turn
         # the mark of each line that names the reviewer, or the item's id in playbooks/report.md: an Exit item (a bullet or a table row), or any line whose first mark is ✗
         marks = {m.group(1) for ln in final.splitlines() if re.search(r"\b(?:reviewer|rederived)\b", ln) and not ln.lstrip().startswith("Flow:")

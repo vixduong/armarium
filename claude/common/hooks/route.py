@@ -7,7 +7,8 @@ steps only), '' (anything else: the Git row). ids(rest, table): the row ids of a
 may be spelled that way too (labels()). Any other line gives [], and the caller judges it by the old row names. A file that
 is missing or cannot be decoded gives {} and so []. playbooks(): {id: file name} for the rows whose Flow cell names a
 file under playbooks/ (`read `~/.claude/playbooks/unlisted.md` first`): the row's steps live in that file (issue #46).
-exit_ids(name): the ids of that playbook's Exit items, its bullets that open with `id`: (HK9)."""
+exit_ids(name): the ids of that playbook's Exit items, its bullets that open with `id`: (HK9).
+outside_fences(text): the lines of a reply outside fenced code blocks, where the hooks look for Flow lines (issue #68)."""
 import os, re
 
 RULES = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "CLAUDE.md")  # repo and ~/.claude alike
@@ -49,6 +50,16 @@ def exit_ids(name, path=RULES):
             return re.findall(r"^\s*[-*] `([a-z][a-z0-9-]*)`:", f.read(), re.M)
     except (OSError, ValueError):
         return []
+
+
+def outside_fences(text):
+    """The lines of text outside ``` and ~~~ fences: a Flow line shown as an example is not the reply's own. An unclosed fence runs to the end."""
+    fenced = False
+    for ln in text.splitlines():
+        if ln.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+        elif not fenced:
+            yield ln
 
 
 def ids(rest, table, names=None):

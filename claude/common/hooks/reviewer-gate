@@ -24,6 +24,7 @@
 # A non-Small code diff whose turn names only prose rows (Agent docs, Writing, Report, ...) also needs the Code row, reviewed
 # or not: a generator or script inside a docs task gets no plan or red test otherwise. A Flow line may also open with row
 # ids, the first word of each Route row (`Flow: Writing, Code`); route.py reads the rows and their kind from CLAUDE.md (issue #41, K2).
+# A Flow line inside a fenced code block is an example, not the turn's (issue #68).
 # Self-test: python3 -I ~/.claude/hooks/test_reviewer_gate.py
 import functools, json, os, re, subprocess, sys
 from datetime import datetime
@@ -180,7 +181,7 @@ try:
                 continue
             for b in content:
                 if b.get("type") == "text":
-                    for ln in b.get("text", "").splitlines():
+                    for ln in route.outside_fences(b.get("text", "")):  # a fenced example is not a Flow line
                         if ln.lstrip().startswith("Flow:"):
                             flow = True
                             rows.append(ln.split("Flow:", 1)[1].strip())
