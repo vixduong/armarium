@@ -2,9 +2,10 @@
 rows(): {id: kind}. A row's id is the first word of its Task cell (Code, Git, Plan, UI, Report, Agent, Question, ...). Its
 kind comes from its Flow cell: 'code' (the Code flow), 'chat' (answer directly), 'prose' (Deliverable flow, or Code flow
 steps only), '' (anything else: the Git row). ids(rest, table): the row ids of a Flow line in the closed form,
-`Flow: Writing, Code (free text)`: ids as the table spells them, joined by , + · ; or |, then the end of the line, or
-( : → or a spaced dash and free text. A row whose Task cell opens with several words before a colon (`Agent docs: ...`)
-may be spelled that way too (labels()). Any other line gives [], and the caller judges it by the old row names. A file that
+`Flow: Writing, Code (free text)`: ids as the table spells them, each with or without a detail in one pair of
+parentheses (`Writing (the post) · Code (the fix)`), joined by , + · ; or |, then the end of the line, or ( : → or a
+spaced dash and free text. A row id inside a detail is not a row. A row whose Task cell opens with several words before a colon (`Agent docs: ...`)
+may be spelled that way too, and so may a row by the long name its Task cell opens with (`Plan or spec only`, `Report, analysis`; labels()), or by `Code flow` or `Question answered in chat` (ALIASES). Any other line gives [], and the caller judges it by the old row names. A file that
 is missing or cannot be decoded gives {} and so []. playbooks(): {id: file name} for the rows whose Flow cell names a
 file under playbooks/ (`read `~/.claude/playbooks/unlisted.md` first`): the row's steps live in that file (issue #46).
 exit_ids(name): the ids of that playbook's Exit items, its bullets that open with `id`: (HK9)."""
@@ -39,8 +40,9 @@ def playbooks(path=RULES):
 
 
 def labels(path=RULES):
-    """{label: id} of the rows whose Task cell opens with several words before a colon: Agent docs -> Agent, UI in a repo -> UI."""
-    return {m.group(1): i for i, _, task in _table(path) for m in [re.match(r"([A-Za-z]+(?: [A-Za-z]+)+):", task)] if m}
+    """{label: id} of the rows whose Task cell opens with several words before a colon, a semicolon, a parenthesis or its end: Agent docs -> Agent,
+    UI in a repo -> UI, Plan or spec only -> Plan, Report, analysis -> Report."""
+    return {m.group(1): i for i, _, task in _table(path) for m in [re.match(r"([A-Za-z]+(?:[ ,]+[A-Za-z]+)+?)\s*(?:[:;(]|$)", task)] if m}
 
 
 def exit_ids(name, path=RULES):
@@ -51,10 +53,14 @@ def exit_ids(name, path=RULES):
         return []
 
 
+ALIASES = {"Code flow": "Code", "Question answered in chat": "Question"}  # spellings the table lacks: the Flow cell's name, and the chat row's older one
+
+
 def ids(rest, table, names=None):
     if not table:
         return []
-    names = {a: i for a, i in (labels() if names is None else names).items() if i in table}
+    names = {a: i for a, i in ({**labels(), **ALIASES} if names is None else names).items() if i in table}
     one = r"[`*]*(%s)[`*]*" % "|".join(sorted(map(re.escape, list(table) + list(names)), key=len, reverse=True))
-    m = re.match(r"\s*%s(?:\s*[,+·;|]\s*%s)*(?:\s*(?:$|[(:→])|\s+[—–-])" % (one, one.replace("(", "(?:", 1)), rest)
-    return [names.get(x, x) for x in re.findall(one, m.group(0))] if m else []
+    row = one + r"(?:\s*\([^()\n]*\))?"  # shortcut: a detail that holds a parenthesis ends the ids there, upgrade when a kit round shows that line
+    m = re.match(r"\s*%s(?:\s*[,+·;|]\s*%s)*(?:\s*(?:$|[(:→])|\s+[—–-])" % (row, row.replace("(", "(?:", 1)), rest)
+    return [names.get(x, x) for x in re.findall(one, re.sub(r"\([^()\n]*\)", "", m.group(0)))] if m else []
