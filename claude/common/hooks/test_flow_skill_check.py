@@ -192,6 +192,8 @@ CASES = [  # (name, records, active, expect_block)
     ("a fenced Flow line beside the real one asks nothing of its skills", [asst(text("Flow: Code flow (`tdd`)\n```\nFlow: Code flow (`lean-build`)\n```"), skill("tdd")), asst(DONE)], False, False),
     ("a Flow line after a closed fence is still checked", [asst(text("```\nexample\n```\nFlow: Code flow (`tdd`)")), asst(DONE)], False, True),
     ("a Flow line in a ~~~ fence is not the turn's", [asst(text("~~~\nFlow: Code flow (`tdd`)\n~~~"))], False, False),
+    ("a fenced item that names an exception is an example, not an Exit item", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("- ✓ gate green\n```\n- Gate ✓: green except 2 tests\n```"))], False, False),
+    ("a fenced Flow line of another row asks nothing of that row's playbook", [asst(text("Flow: Code flow (`tdd`)\n```\nFlow: Git (x)\n```"), skill("tdd")), asst(DONE)], False, False),
     # issue #68: an item with a bare name before its mark, or a table row, names an exception like the mark-first item
     ("a ✓ item with its name before the mark names an exception", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("- Gate ✓: green except 2 tests"))], False, True),
     ("a ✓ table row names an exception", [asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("| Item | Result |\n|---|---|\n| Gate | ✓ green except 2 tests |"))], False, True),
@@ -345,6 +347,8 @@ SLOW = [("git options repeated", "git" + " -C git" * 20000), ("a command start b
 for name, cmd in SLOW:
     t0 = time.time(); run([prompt("commit it"), asst(GFLOW, bash(cmd)), asst(DONE)]); dt = time.time() - t0
     if dt > 3: fails += 1; print("FAIL HK3 on a long input, %s: %.1f s" % (name, dt))
+t0 = time.time(); run([asst(FLOW, skill("lean-build"), skill("tdd")), asst(text("- ✓ gate green\n- " + " " * 6000 + "x"))]); dt = time.time() - t0  # issue #68: the name before a mark starts on a non-space
+if dt > 3: fails += 1; print("FAIL an Exit bullet with a long run of spaces: %.1f s" % dt)
 # HK3: an op under 3000 levels of nesting is read where this Python's json can read the record (the limit is the build's: Windows stops near 3000);
 # where it cannot, the record is skipped and the hook says so
 deep_line = '{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":' + '{"a":' * 3000 + '{"command":"git commit -m x"}' + '}' * 3000 + '}]}}'
@@ -387,5 +391,5 @@ for depth in (110000, 200000):
     t.write(json.dumps(asst(DONE))); t.close()
     p = subprocess.run([sys.executable, HOOK], input=json.dumps({"transcript_path": t.name}), capture_output=True, text=True, encoding="utf-8", env=ENV)
     if "nested too deep" not in p.stderr: fails += 1; print("FAIL a record nested %d levels deep is skipped without a stderr line" % depth, p.stderr[:120])
-print("FAILS", fails, "of", len(CASES) + 23 + len(SLOW))
+print("FAILS", fails, "of", len(CASES) + 24 + len(SLOW))
 sys.exit(1 if fails else 0)

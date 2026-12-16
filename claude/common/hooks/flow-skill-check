@@ -28,7 +28,7 @@ SLASH = re.compile(r"\s*(?:<command-message>[^<]*</command-message>\s*)?<command
 NAME = re.compile(r"`([\w.-]+)`")
 EXCEPTION = re.compile(r"(?<!\w)(?:except|but|unless|apart from|(?<!loại )trừ|nhưng)(?!\w)", re.I)  # not "only": the Git row's Done-when says it
 ITEM = re.compile(r"\s*(?:(?:[-*]|\d+\.)\s*)?(?:\*\*\s*)?([✓✗])")  # an Exit item starts with its mark; prose may quote one
-NAMED_ITEM = re.compile(r"\s*(?:[-*]|\d+\.)\s+(?:\*\*\s*)?[\w .-]{1,40}?\*{0,2}\s*([✓✗])")  # a bullet with its name before the mark: `- Gate ✓: ...`
+NAMED_ITEM = re.compile(r"\s*(?:[-*]|\d+\.)\s+(?:\*\*\s*)?[\w.-][\w .-]{0,39}?\*{0,2}\s*([✓✗])")  # a bullet with its name before the mark: `- Gate ✓: ...`
 ROW_ITEM = re.compile(r"\s*\|[^✓✗]*([✓✗])")  # a table row: the first mark in it
 EXCLUSIONS = re.compile(r"exclu|loại trừ", re.I)  # the Report row's "exclusions stated" item lists what it excludes
 USER_ONLY = re.compile(r"^disable-model-invocation:\s*true\s*$", re.M)
@@ -84,7 +84,7 @@ FRONTEND = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "rule
 def excepted(reply):
     """The ✓ items of an Exit list that name an exception, on their line or in an indented sub-bullet. An item opens with its mark, or has its name before the mark (`- Gate ✓: ...`), or is a table row."""
     item, bad = None, []
-    for ln in reply.splitlines():
+    for ln in route.outside_fences(reply):  # a fenced item is an example
         ln = re.sub(r"`[^`]*`", "", ln)  # code spans hold keywords, not exceptions
         mark = ITEM.match(ln) or NAMED_ITEM.match(ln) or ROW_ITEM.match(ln)
         if mark:
