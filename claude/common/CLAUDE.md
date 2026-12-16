@@ -18,7 +18,7 @@ Write `Flow: <id>, <id> (notes)` before the first tool call (a chat answer that 
 | Unlisted: no row above fits | read `~/.claude/playbooks/unlisted.md` first | none | the playbook's Exit items |
 
 Prose stored or sent to another reader (file, issue, PR, a message to send) ends with `humanizer`; a chat reply, commit message or agent text needs none. A repeat `Skill` call reuses its first arguments; after a compaction, new ones reload it.
-**Exit**: every final reply except a chat answer that called no tool, a short bug-fix reply included, lists the row's Done-when items, each ✓ with its evidence (command, `file:line`, skill call) or ✗ with the reason; an item with any exception is ✗, the exception its reason. A claim a source holds comes from a source opened this session, else it is a ✗ item. A skill's evidence is its `Skill` tool call after the `Flow:` line that names it, or the user's `/skill` command that started the task; a name in the `Flow:` line is not a call. A lead skill left out appears there as ✗.
+**Exit**: every final reply except a chat answer that called no tool lists the row's Done-when items under `**Exit (<id>): <✓>/<all>**`, ✗ first: `- ✗ <item>: <reason>`, `- ✓ <item>: <command, file:line, skill call>`; an item with any exception is ✗, the exception its reason. A claim a source holds comes from a source opened this session, else it is a ✗ item. A skill's evidence is its `Skill` tool call after the `Flow:` line that names it, or the user's `/skill` command that started the task; a name in the `Flow:` line is not a call. A lead skill left out appears there as ✗.
 
 ## Principles
 DRY/KISS/YAGNI/SSOT. Ask before destructive.

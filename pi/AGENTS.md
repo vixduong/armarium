@@ -21,7 +21,7 @@ A skill is loaded with `read` on its SKILL.md (path in the skills list); that re
 | Unlisted: no row above fits | read `~/.pi/agent/playbooks/unlisted.md` first | none | the playbook's Exit items |
 
 Prose stored or sent to another reader (file, issue, PR, a message to send) ends with `humanizer`; a chat reply, commit message or agent text needs none. `read` a skill's SKILL.md once a session, and again after a compaction.
-**Exit**: every final reply except a chat answer that called no tool, a short bug-fix reply included, lists the row's Done-when items, each ✓ with its evidence (command, `file:line`, skill read) or ✗ with the reason; an item with any exception is ✗, the exception its reason. A claim a source holds comes from a source opened this session, else it is a ✗ item. A skill's evidence is its SKILL.md `read` after the `Flow:` line that names it, or the user's `/skill:name` command that started the task; a name in the `Flow:` line is not a read. A lead skill left out appears there as ✗. No hook enforces this: you are the check.
+**Exit**: every final reply except a chat answer that called no tool lists the row's Done-when items under `**Exit (<id>): <✓>/<all>**`, ✗ first: `- ✗ <item>: <reason>`, `- ✓ <item>: <command, file:line, skill read>`; an item with any exception is ✗, the exception its reason. A claim a source holds comes from a source opened this session, else it is a ✗ item. A skill's evidence is its SKILL.md `read` after the `Flow:` line that names it, or the user's `/skill:name` command that started the task; a name in the `Flow:` line is not a read. A lead skill left out appears there as ✗. No hook enforces this: you are the check.
 
 ## Principles
 DRY/KISS/YAGNI/SSOT. Ask before destructive.
