@@ -6,7 +6,7 @@ paths:
   - "**/{lesson,video,render,remotion,manim}.config.{json,ts,js,mjs,toml,yaml,yml}"
 ---
 # Video gate
-Invoke the toolchain skill FIRST: Remotion project or batch renders from data → `remotion-best-practices` + `lean-build` + `tdd` · film in a named Lemo-Opuscar style → `lemo-opuscar:lemo-opuscar` · other video by code → `hyperframes:hyperframes`. Design skills are optional (`ui-ux-pro-max` for an open look-and-feel question).
+Invoke the toolchain skill FIRST: Remotion project or batch renders from data → `remotion-best-practices` + `lean-build` + `tdd` · film in a named Lemo-Opuscar style → `lemo-opuscar:lemo-opuscar` · other video by code → `hyperframes:hyperframes`.
 The user gives a reference video or link → suggest `/video-ref <link>` (frames per scene, contact sheet, subtitles).
 
 ## Toolchain skills
