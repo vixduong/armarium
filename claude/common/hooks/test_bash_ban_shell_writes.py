@@ -1,5 +1,5 @@
 """Self-test for bash-ban-shell-writes: python3 -I ~/.claude/hooks/test_bash_ban_shell_writes.py"""
-import json, os, subprocess, sys
+import contextlib, io, json, os, subprocess, sys, time
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bash-ban-shell-writes")  # the hook beside this test, not the installed one
 
@@ -255,24 +255,46 @@ def variants(c):
         out += [c.replace(" > ", " 1> ", 1), c.replace(" > ", " >| ", 1), c.replace(" > ", " >", 1)]
     return out
 
-def run(cmd, agent=None):
+CODE = compile(open(HOOK, encoding="utf-8").read(), HOOK, "exec")
+
+def hook(data, proc=False):
+    """(exit code, stderr) of the hook for one payload. Most rows run its code in this process (a start costs 30 ms, a row 0.07 ms);
+    a few rows (proc=True) start it as Claude Code does, to cover stdin, the exit code and stderr."""
+    text = json.dumps(data)
+    if proc:
+        p = subprocess.run([sys.executable, HOOK], input=text, capture_output=True, text=True)
+        return p.returncode, p.stderr
+    err, stdin, ppid = io.StringIO(), sys.stdin, os.getppid
+    sys.stdin, os.getppid = io.StringIO(text), os.getpid  # the unlock file is keyed on the hook's parent: here this test
+    try:
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            exec(CODE, {"__name__": "__main__", "__file__": HOOK})
+        rc = 0
+    except SystemExit as e:
+        rc = e.code or 0
+    except Exception:  # a process ends on its traceback with exit 1
+        rc = 1
+    finally:
+        sys.stdin, os.getppid = stdin, ppid
+    return rc, err.getvalue()
+
+def run(cmd, agent=None, proc=False):
     data = {"tool_name": "Bash", "tool_input": {"command": cmd}}
     if agent: data["agent_type"] = agent
-    p = subprocess.run([sys.executable, HOOK], input=json.dumps(data), capture_output=True, text=True)
-    return p.returncode
+    return hook(data, proc)[0]
 
 fails = 0
-for c in BLOCK:
-    if run(c) != 2: fails += 1; print("SHOULD BLOCK:", repr(c))
-for c in ALLOW:
-    if run(c) != 0: fails += 1; print("SHOULD ALLOW:", repr(c))
+for i, c in enumerate(BLOCK):
+    if run(c, proc=i == 0) != 2: fails += 1; print("SHOULD BLOCK:", repr(c))
+for i, c in enumerate(ALLOW):
+    if run(c, proc=i == 0) != 0: fails += 1; print("SHOULD ALLOW:", repr(c))
 VARIANTS = [v for c in BLOCK for v in variants(c)]
 for v in VARIANTS:
     if run(v) != 2: fails += 1; print("SHOULD BLOCK (variant):", repr(v))
 for c in ALLOW:
     if run("cd /tmp && " + c) != 0: fails += 1; print("SHOULD ALLOW (variant):", repr("cd /tmp && " + c))
-for a, c in RO_BLOCK:
-    if run(c, a) != 2: fails += 1; print("SHOULD BLOCK for", a, repr(c))
+for i, (a, c) in enumerate(RO_BLOCK):
+    if run(c, a, proc=i == 0) != 2: fails += 1; print("SHOULD BLOCK for", a, repr(c))
 for a, c in RO_ALLOW:
     if run(c, a) != 0: fails += 1; print("SHOULD ALLOW for", a, repr(c))
 # PowerShell (Windows matcher Bash|PowerShell): the same writes in PowerShell's own syntax
@@ -345,29 +367,28 @@ PS_ALLOW = [
     "git commit -m \"echo a > b\"; cmd /c dir",
     "Write-Output a | Out-File -FilePath $null",
 ]
-def ps(cmd, agent=None):
+def ps(cmd, agent=None, proc=False):
     data = {"tool_name": "PowerShell", "tool_input": {"command": cmd}}
     if agent: data["agent_type"] = agent
-    p = subprocess.run([sys.executable, HOOK], input=json.dumps(data), capture_output=True, text=True)
-    return p.returncode, p.stderr
-for c in PS_BLOCK:
-    rc, err = ps(c)
+    return hook(data, proc)
+for i, c in enumerate(PS_BLOCK):
+    rc, err = ps(c, proc=i == 0)
     if rc != 2 or "from PowerShell" not in err: fails += 1; print("SHOULD BLOCK (PowerShell):", repr(c), rc, err[:120])
 for c in PS_ALLOW:
     if ps(c)[0] != 0: fails += 1; print("SHOULD ALLOW (PowerShell):", repr(c))
 if ps("Get-Content f.txt > g.txt", "reviewer")[0] != 2: fails += 1; print("SHOULD BLOCK for reviewer (PowerShell)")
 if ps("git log 2> err.txt", "reviewer")[0] != 2: fails += 1; print("SHOULD BLOCK for reviewer (PowerShell 2>)")
 if ps("git log 2> $null", "reviewer")[0] != 0: fails += 1; print("SHOULD ALLOW for reviewer (PowerShell 2> $null)")
-nb = subprocess.run([sys.executable, HOOK], input=json.dumps({"tool_name": "Read", "tool_input": {}}), capture_output=True, text=True).returncode
+nb = hook({"tool_name": "Read", "tool_input": {}}, proc=True)[0]
 if nb != 0: fails += 1; print("non-Bash tool should pass")
 # The user's unlock file (keyed on the hook's parent, this test) opens the write rules, but never the rule about the file itself.
 unlock = os.path.join(os.environ.get("TEMP") or "/tmp" if os.name == "nt" else "/tmp", "bash-raw-unlock-%d" % os.getpid())
 open(unlock, "w").close()
 try:
-    if run("echo x > f") != 0: fails += 1; print("unlocked: a write should pass")
-    if run("touch " + unlock) != 2: fails += 1; print("unlocked: touching the unlock file should still be blocked")
-    if run("echo x > f", "reviewer") != 2: fails += 1; print("unlocked: a read-only agent stays blocked")
-    if ps("'x' > f")[0] != 0: fails += 1; print("unlocked: a PowerShell write should pass")
+    if run("echo x > f", proc=True) != 0: fails += 1; print("unlocked: a write should pass")  # as processes: the parent pid is part of the file's name
+    if run("touch " + unlock, proc=True) != 2: fails += 1; print("unlocked: touching the unlock file should still be blocked")
+    if run("echo x > f", "reviewer", proc=True) != 2: fails += 1; print("unlocked: a read-only agent stays blocked")
+    if ps("'x' > f", proc=True)[0] != 0: fails += 1; print("unlocked: a PowerShell write should pass")
 finally:
     os.remove(unlock)
 # The hook must never fall over: any other exit than 0 or 2 is a hook error, which Claude Code lets through, so a command
@@ -380,10 +401,9 @@ NASTY = ["$(" * 1000 + "echo x > f", '"$(' * 1000, "`" * 999, "'" * 5001, "\\", 
 FUZZ = NASTY + ["".join(rnd.choice(PARTS) for _ in range(rnd.randint(1, 60))) for _ in range(150)]
 for tool in ("Bash", "PowerShell"):
     for c in FUZZ:
-        try:
-            rc = subprocess.run([sys.executable, HOOK], input=json.dumps({"tool_name": tool, "tool_input": {"command": c}}),
-                                capture_output=True, text=True, timeout=10).returncode
-        except subprocess.TimeoutExpired:
+        t0 = time.monotonic()
+        rc = hook({"tool_name": tool, "tool_input": {"command": c}})[0]
+        if time.monotonic() - t0 > 10:  # in-process nothing cuts a hang short: the CI job's own limit does
             rc = "timeout"
         if rc not in (0, 2): fails += 1; print("HOOK ERROR (%s, exit %s) on:" % (tool, rc), repr(c[:120]))
 print("FAILS", fails, "of", len(BLOCK) + 2 * len(ALLOW) + len(VARIANTS) + len(RO_BLOCK) + len(RO_ALLOW) + 4 + len(PS_BLOCK) + len(PS_ALLOW) + 4 + 2 * len(FUZZ))
