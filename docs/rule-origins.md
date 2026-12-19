@@ -386,6 +386,15 @@ Round `t1out` of `tools-audit-v1` in `armarium-audits`: scenario `big-output` (a
 |---|---|---|---|
 | The repl_ pass is gone (`bin/update-plugins.py`; `ctx-repl-pass.mjs` deleted) | The probe in `update-plugins.py` found that context-mode 2.2.17 and 2.2.21 neither deny nor fold a call with a `repl_` id. The plugin now lets those calls through on every install, so the context-mode-pass kits' decision to keep the pass off (1.22× `peak` on a 1 MB file) no longer holds anywhere, and the wrapper could not turn folding back on | the two NOTICE lines of the `update-plugins.py` run on 2026-12-16 | This change removes the wrapper, the probe and `ARMARIUM_CTX_REPL_PASS`. A hook command that is still wrapped goes back to the plugin's own. The 30 s timeout stays: 2.2.21 still ships 5 s. `claude-md-audit` keeps its `peak` check |
 
+## Changed by the speed plan (2026-12-19)
+
+Plan: `evals/PLAN-speed.md` in `vixduong/armarium-audits`, Part 4, agreed by the owner on 2026-12-17 and 2026-12-18.
+
+| Rule (where) | What happened | Evidence | Change |
+|---|---|---|---|
+| Deny rules for what cannot be undone (`settings.example.json`, `permissions.deny`) | Only `Read(**/.env)` was denied, so a session could read SSH and AWS keys or run a git command that throws away work | Part 4, S1; the owner read the list before it went in | `Read(~/.ssh/**)`, `Read(~/.aws/**)`, `Bash(git * --hard*)`, `Bash(git clean *)`, `Bash(git checkout -- *)`, `Bash(git restore *)`, `Bash(git stash drop *)`. They also stop these commands when the owner asks for them |
+| `autoCompactWindow` 200k for Fable and Opus (`settings.example.json`, `modelSettings`) | The live window was `auto`, and compactions came near 368k tokens. This replaces the 400k of the 09dd1875 audit | Part 5 of the plan, `real_use.py` over 14 days: requests above 200k of context were 41% of the cost on the Mac (2026-12-18) and 25% on Windows (2026-12-19) | Fable and Opus get `autoCompactWindow: 200000`; Sonnet and Haiku stay as they are. Step 8 of the plan measures the share again |
+
 ## Still open
 
 Open findings are GitHub issues with the label `audit`: `gh issue list --repo vixduong/armarium-audits --label audit`. Every `/claude-md-audit` run re-checks them against its session (the "Open issues" check of the skill) and files its own one-session findings there.
