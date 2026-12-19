@@ -37,9 +37,10 @@ class Home:
         with open(os.path.join(self.bindir, "stub.py"), "w") as f:
             f.write("import sys, time, os\nd = os.path.dirname(os.path.abspath(__file__))\nsys.stdin.buffer.read()\n"
                     "open(os.path.join(d, 'calls.log'), 'a').write('x\\n')\n"
+                    "n = len(open(os.path.join(d, 'calls.log')).read().split())\n"  # each call has its own marker: a later refresh's call must not read as the first one finishing
                     "time.sleep(float(open(os.path.join(d, 'sleep.txt')).read()))\n"
                     "sys.stdout.buffer.write(open(os.path.join(d, 'out.txt'), 'rb').read())\n"
-                    "open(os.path.join(d, 'done'), 'w').write('1')\n")
+                    "open(os.path.join(d, 'done-%d' % n), 'w').write('1')\n")
         py, st = sys.executable, os.path.join(self.bindir, "stub.py")
         with open(self.stub, "w") as f:
             f.write('@"%s" "%s" %%*\n' % (py, st) if NT else '#!/bin/sh\nexec "%s" "%s" "$@"\n' % (py, st))
@@ -58,8 +59,8 @@ class Home:
         p = os.path.join(self.bindir, "calls.log")
         return len(open(p).read().split()) if os.path.exists(p) else 0
 
-    def done(self):
-        return os.path.exists(os.path.join(self.bindir, "done"))
+    def done(self):  # the first call of the stub has run to its end
+        return os.path.exists(os.path.join(self.bindir, "done-1"))
 
     def cache_file(self, cwd=CWD):
         return os.path.join(self.cache, "hook-cache", hashlib.sha1(os.path.normcase(cwd).encode("utf-8")).hexdigest()[:16] + ".json")

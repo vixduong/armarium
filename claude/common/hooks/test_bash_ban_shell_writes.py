@@ -1,5 +1,5 @@
 """Self-test for bash-ban-shell-writes: python3 -I ~/.claude/hooks/test_bash_ban_shell_writes.py"""
-import contextlib, io, json, os, subprocess, sys, time
+import contextlib, faulthandler, io, json, os, subprocess, sys
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bash-ban-shell-writes")  # the hook beside this test, not the installed one
 
@@ -401,10 +401,10 @@ NASTY = ["$(" * 1000 + "echo x > f", '"$(' * 1000, "`" * 999, "'" * 5001, "\\", 
 FUZZ = NASTY + ["".join(rnd.choice(PARTS) for _ in range(rnd.randint(1, 60))) for _ in range(150)]
 for tool in ("Bash", "PowerShell"):
     for c in FUZZ:
-        t0 = time.monotonic()
+        print("fuzz row (%s):" % tool, repr(c[:120]), flush=True)  # a hang below ends this process: the last line names the input
+        faulthandler.dump_traceback_later(10, exit=True)  # in-process nothing else cuts a hang short
         rc = hook({"tool_name": tool, "tool_input": {"command": c}})[0]
-        if time.monotonic() - t0 > 10:  # in-process nothing cuts a hang short: the CI job's own limit does
-            rc = "timeout"
+        faulthandler.cancel_dump_traceback_later()
         if rc not in (0, 2): fails += 1; print("HOOK ERROR (%s, exit %s) on:" % (tool, rc), repr(c[:120]))
 print("FAILS", fails, "of", len(BLOCK) + 2 * len(ALLOW) + len(VARIANTS) + len(RO_BLOCK) + len(RO_ALLOW) + 4 + len(PS_BLOCK) + len(PS_ALLOW) + 4 + 2 * len(FUZZ))
 sys.exit(1 if fails else 0)

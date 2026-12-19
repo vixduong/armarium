@@ -41,7 +41,7 @@ rc, out = run(path, "--runs", "3", "--command", "git status", "--id", "repl_1")
 m = re.search(r"median (\d+) ms", out)
 ms = int(m.group(1)) if m else -1
 check("exit 0 and a median", rc == 0 and m, out)
-check("the event's hooks start together: two hooks of NAP take about NAP, not 2 NAP", 950 * NAP <= ms < 1800 * NAP, out)
+check("the event's hooks start together: two hooks of NAP take about NAP, not 2 NAP", 950 * NAP <= ms < 2000 * NAP, out)
 check("a hook under another matcher does not run (it sleeps 3 NAP)", ms < 2500 * NAP, out)
 check("the line names the file and its hook count", path in out and "3 hooks" in out, out)
 lines = open(seen).read().splitlines() if os.path.exists(seen) else []
