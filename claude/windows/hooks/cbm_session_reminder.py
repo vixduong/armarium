@@ -12,7 +12,7 @@ sys.dont_write_bytecode = True  # no __pycache__ in the hooks folder (install.ps
 from run_cli_hook import resolve  # noqa: E402
 
 LOCK_SECONDS = 60  # a refresh started less than this ago is not started twice
-START_SECONDS = 7  # hook-augment limit at session start, under the hook's own 10 s timeout with room for the kill
+START_SECONDS = float(os.environ.get("CBM_HOOK_TIMEOUT", 7))  # hook-augment limit at session start, under the hook's own 10 s timeout with room for the kill; the env name is the unix hook's
 
 
 def cache_dir():
