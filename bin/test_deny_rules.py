@@ -7,9 +7,13 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BAD = ["git clean -fd", "git -C /r clean -fdx", "git reset --hard", "git -C /r reset --hard HEAD",
        "git checkout -- f", "git checkout .", "git checkout HEAD -- f", "git -C /r checkout .", "git checkout -f", "git checkout --force main",
        "git restore f", "git -C /r restore .", "git stash drop", "git -C /r stash drop stash@{1}", "git stash clear", "git -C /r stash clear",
-       "git switch --discard-changes main", "git switch -f main", "git -C /r switch --force main"]
+       "git switch --discard-changes main", "git switch -f main", "git -C /r switch --force main",
+       "git -C /r checkout -- f", "git -C /r checkout HEAD -- f", "git -C /r checkout -f", "git -C /r checkout --force main",
+       "git -C /r switch --discard-changes main", "git -C /r switch -f main", "git -C /r stash drop"]
 BAD += ["rtk " + c for c in BAD]
-GOOD = ["git status", "git -C /r log --oneline", "git checkout -b feat", "git checkout main", "git stash list", "git stash", "git switch main", "rtk git status"]
+GOOD = ["git status", "git -C /r log --oneline", "git checkout -b feat", "git checkout main", "git stash list", "git stash", "git switch main", "rtk git status",
+        "git -C /r commit -m 'chore: clean up x'", "git clean"]
+# Known false blocks, kept visible: the verb word anywhere after -C matches, e.g. git -C /r commit -m "fix: restore x".
 def rx(pat):
     r = re.escape(pat).replace(r"\*", ".*")
     if pat.endswith(" *") and pat.count("*") == 1: r = re.escape(pat[:-2]) + "( .*)?"
