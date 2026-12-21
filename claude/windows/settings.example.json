@@ -67,22 +67,6 @@
         ]
       },
       {
-        "matcher": "Bash|PowerShell",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "C:/Users/YOU/AppData/Roaming/uv/data/python/cpython-3.13-windows-x86_64-none/python.exe",
-            "args": [
-              "C:/Users/YOU/.claude/hooks/bash_gate.py",
-              "rtk",
-              "hook",
-              "claude"
-            ],
-            "timeout": 30
-          }
-        ]
-      },
-      {
         "matcher": "Write|Edit|MultiEdit",
         "hooks": [
           {
@@ -92,28 +76,6 @@
               "C:/Users/YOU/.claude/hooks/write-fold-guard"
             ],
             "timeout": 30
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "C:/Users/YOU/AppData/Roaming/uv/data/python/cpython-3.13-windows-x86_64-none/python.exe",
-            "args": [
-              "C:/Users/YOU/.claude/hooks/flow-skill-check"
-            ],
-            "timeout": 60
-          },
-          {
-            "type": "command",
-            "command": "C:/Users/YOU/AppData/Roaming/uv/data/python/cpython-3.13-windows-x86_64-none/python.exe",
-            "args": [
-              "C:/Users/YOU/.claude/hooks/reviewer-gate"
-            ],
-            "timeout": 60
           }
         ]
       }
@@ -174,9 +136,9 @@
     "command": "python C:/Users/YOU/.claude/statusline.py"
   },
   "enabledPlugins": {
-    "ponytail@ponytail": true,
+    "ponytail@ponytail": false,
     "humanizer@humanizer": true,
-    "context-mode@context-mode": true,
+    "context-mode@context-mode": false,
     "hyperframes@hyperframes": false,
     "lemo-opuscar@lemolab": false
   },
