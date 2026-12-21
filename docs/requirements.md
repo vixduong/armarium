@@ -26,7 +26,6 @@ Skills named in `CLAUDE.md`:
 |---|---|
 | `tdd`, `diagnosing-bugs`, `grill-me`, `wayfinder`, `to-spec`, `to-tickets`, `implement`, `code-review`, `writing-for-agents`, `research` | [mattpocock/skills](https://github.com/mattpocock/skills) |
 | `lean-build`, `surgical-patch`, `investigate-first`, `safe-refactor`, `migration` | [JuliusBrussee/caveman](https://github.com/JuliusBrussee/caveman) |
-| `ui-ux-pro-max` | [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) |
 | `remotion-best-practices` | [remotion-dev/skills](https://github.com/remotion-dev/skills) |
 | `security-review` | built into Claude Code |
 | `artifact-design`, `dataviz` | built into the Claude desktop app |
