@@ -104,8 +104,8 @@ def short(model):
 
 
 def price(m):
-    """PRICES row of model m, read as its base model when it carries a context suffix ([1m]) or a date (-20261220)."""
-    return PRICES.get(re.sub(r'(\[[^\]]*\]|-\d{8})$', '', m))
+    """PRICES row of model m, read as its base model when it carries a context suffix ([1m]), a date (-20261220), or both in either order."""
+    return PRICES.get(re.sub(r'(\[[^\]]*\]|-\d{8})+$', '', m))
 
 
 def cost(m, u):

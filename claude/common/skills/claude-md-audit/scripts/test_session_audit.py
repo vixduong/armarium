@@ -105,6 +105,8 @@ check('sonnet-5-6: 2 USD in and 10 out per million tokens', priced('claude-sonne
 check('a [1m] suffix is priced as its base model', priced('claude-opus-5-6[1m]', inp=1_000_000, out=1_000_000)[:2] == (24.0, 0.0), priced('claude-opus-5-6[1m]', inp=1_000_000, out=1_000_000))
 dated = priced('claude-sonnet-5-6-20261220', inp=1_000_000, advisor='claude-opus-5-6-20261220')
 check('a dated id is priced as its base model, on a request and on an advisor call', dated[:2] == (6.0, 4.0) and 'no price' not in dated[2], dated)
+both = [priced(m, inp=1_000_000)[0] for m in ('claude-sonnet-5-6-20261220[1m]', 'claude-sonnet-5-6[1m]-20261220')]
+check('a date and a [1m] suffix together, in either order, are priced as the base model', both == [2.0, 2.0], both)
 unknown = priced('claude-unknown-9-20261220', inp=1_000_000, advisor='claude-unknown-9[1m]')
 check('an unknown model with a suffix still costs 0 and its advisor call warns', unknown[:2] == (0.0, 0.0) and 'no price for advisor model claude-unknown-9[1m]' in unknown[2], unknown)
 loaded = [f[0] for f in data['main'].get('loaded', [])]
