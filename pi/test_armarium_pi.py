@@ -70,7 +70,7 @@ for (const s of JSON.parse(process.argv[2])) {
     if (s.thinking) content.push({ type: "thinking", thinking: s.thinking });
     if (s.text) content.push({ type: "text", text: s.text });
     for (let i = 0; i < (s.calls ?? 0); i++) content.push({ type: "toolCall", id: "t" + i, name: "read", arguments: {} });
-    for (const h of copies) await h.message_end({ type: "message_end", message: { role: "assistant", content } }, {});
+    for (const h of copies) await h.message_end?.({ type: "message_end", message: { role: "assistant", content } }, {});
     out.push(null);
   } else {
     const asked = [];
@@ -127,7 +127,7 @@ main = got[0] or []
 check("rules first, project file after (project AGENTS.md overrides)", len(main) == 2 and main[1] == PROJECT, main)
 rules = main[0] if len(main) == 2 else {"path": "", "content": ""}
 check("rules path is pi/AGENTS.md", rules["path"] == os.path.join(HERE, "AGENTS.md"), rules["path"])
-check("rules content is the rules", "## Route" in rules["content"])
+check("rules content is the rules", "**Done, for code.**" in rules["content"])
 check("no ~/.pi/agent/ pointer left", "~/.pi/agent/" not in rules["content"])
 shared = os.path.join(REPO, "claude", "common")
 paths = set(re.findall(re.escape(shared) + r"[\\/][\w./\\-]*\w", rules["content"]))
@@ -137,34 +137,10 @@ check("a second run adds the rules once again, not twice", got[1] == main, got[1
 for name, r in zip(SKIPS, got[2:]):
     check(name + ": rules skipped", r == [PROJECT], r)
 
-# --- Flow gate ---
+# --- no Flow gate (removed in L0, as flow-skill-check was for Claude Code): a tool call needs no Flow line ---
 READ = {"ev": "tool", "tool": "read", "input": {"path": "x"}}
 r = run([START, READ])
-check("tool call before any Flow line is blocked", blocked(r[1]), r[1])
-check("block reason names the Flow line", "Flow:" in reason(r[1]), reason(r[1]))
-r = run([START, FLOW, READ])
-check("tool call after a Flow line in reply text runs", not blocked(r[2]), r[2])
-r = run([START, {"ev": "msg", "thinking": "Flow: Code flow", "text": "checking"}, READ])
-check("a Flow line only in thinking does not count", blocked(r[2]), r[2])
-for form in ["**Flow:** Git", "  Flow: Git", "> Flow: Git"]:
-    r = run([START, {"ev": "msg", "text": "ok\n" + form}, READ])
-    check("Flow line written as %r counts" % form, not blocked(r[2]), r[2])
-r = run([START, FLOW, READ, START, READ])
-check("a new user prompt needs a new Flow line", not blocked(r[2]) and blocked(r[4]), r[2:])
-r = run([START, FLOW, {"ev": "start", "type": "custom"}, READ])
-check("a run started by an extension message keeps the Flow line", not blocked(r[3]), r[3])
-for name, v in SKIPS.items():
-    r = run([{"ev": "start", **v}, READ])
-    check(name + ": no Flow gate", not blocked(r[1]), r[1])
-for text in ["We follow Flow: x", "the Workflow: step"]:
-    r = run([START, {"ev": "msg", "text": text}, READ])
-    check("mid-sentence %r does not count" % text, blocked(r[2]), r[2])
-CALLS = {"ev": "msg", "text": "checking", "calls": 1}
-r = run([START, CALLS, READ, CALLS, READ, CALLS, READ, CALLS, READ])
-check("third message without Flow lets calls through (no endless loop)",
-      blocked(r[2]) and blocked(r[4]) and not blocked(r[6]) and not blocked(r[8]), r[2::2])
-r = run([START, {"ev": "msg", "text": "", "calls": 3}, READ, READ, READ])
-check("parallel calls in one message are all blocked", all(blocked(x) for x in r[2:]), r[2:])
+check("a tool call with no Flow line runs", not blocked(r[1]), r[1])
 
 # --- risky commands ---
 RISKY = ['docker compose exec -T db psql -U postgres -c "drop database if exists test_x with (force)"',
@@ -210,7 +186,7 @@ check("ctx_execute with a risky command is checked", blocked(r[3]), r[3])
 r = run([START, FLOW, bash("git reset --hard", parent="call_1"), bash("git status", parent="call_1"), START, bash("ls", parent="call_2")])
 check("a risky bash call nested in a codemode script is blocked", blocked(r[2]) and "ask" in reason(r[2]).lower(), r[2])
 check("a benign nested call runs", not blocked(r[3]), r[3])
-check("a nested call before the Flow line is blocked", blocked(r[5]) and "Flow:" in reason(r[5]), r[5])
+check("a nested call with no Flow line runs", not blocked(r[5]), r[5])
 # --- shell writes: a bash command goes through claude/common/hooks/bash-ban-shell-writes, the hook Claude Code runs ---
 r = run([START, FLOW, bash("echo x > f.txt", ui=True, yes=True), bash("make check > log 2>&1"), bash("sed -i 's/a/b/' f", parent="call_1"),
          {"ev": "tool", "tool": "ctx_execute", "input": {"language": "python", "code": "print(1 > 0)\nprint('a' > 'b')"}}])
@@ -226,59 +202,9 @@ for name in ["subagent, appended prompt", "-nc"]:
     r = run([{"ev": "start", **SKIPS[name]}, bash("git push --force")])
     check(name + ": risky still blocked", blocked(r[1]), r[1])
 
-# --- Exit list: a run with a Flow line that ends on a reply without a ✓ or ✗ line gets one more turn with a reminder ---
-SETTLE = {"ev": "settle"}
-WORK = {"ev": "msg", "text": "Flow: Code flow, Small", "calls": 1}
-def said(t): return {"ev": "msg", "text": t}
-def nudged(x): return bool(x and x.get("continue"))
-r = run([START, WORK, said("done"), SETTLE, said("done again"), SETTLE])
-check("final reply without an Exit list: one more turn", nudged(r[3]), r[3])
-entry = ((r[3] or {}).get("entries") or [{}])[-1]
-check("the reminder is a custom message that asks for the Exit list",
-      entry.get("type") == "custom_message" and "✓" in str(entry.get("content")) and "Exit" in str(entry.get("content")), entry)
-check("one reminder per prompt", r[5] is None, r[5])
-r = run([START, WORK, said("Fixed.\n- ✓ gate green: bin/check\n- ✗ review: Small"), SETTLE])
-check("final reply with an Exit list settles", r[3] is None, r[3])
-r = run([START, WORK, said("- ✗ gate: bin/check failed"), said("so it is not done"), SETTLE])
-check("only the last reply counts", nudged(r[4]), r[4])
-r = run([START, said("4"), SETTLE])
-check("no Flow line (chat answer): settles", r[2] is None, r[2])
-# issue #41, K1: the chat row is exempt from the Exit only in a run that called no tool
-r = run([START, {"ev": "msg", "text": "Flow: answer directly", "calls": 0}, said("It is 4."), SETTLE])
-check("Flow: answer directly with no tool call needs no Exit list", r[3] is None, r[3])
-r = run([START, {"ev": "msg", "text": "Flow: answer directly", "calls": 1}, said("It is 4."), SETTLE])
-check("Flow: answer directly with a tool call owes the Exit list", nudged(r[3]), r[3])
-r = run([START, {"ev": "msg", "text": "Flow: Question", "calls": 0}, said("It is 4."), SETTLE])
-check("the chat row by its id (issue #41, K2) with no tool call needs no Exit list", r[3] is None, r[3])
-r = run([START, {"ev": "msg", "text": "Flow: Question (what 2 + 2 is)", "calls": 0}, said("It is 4."), SETTLE])
-check("free text after the chat row's id changes nothing", r[3] is None, r[3])
-r = run([START, {"ev": "msg", "text": "Flow: **Question**", "calls": 0}, said("It is 4."), SETTLE])
-check("the chat row's id in bold is still the id", r[3] is None, r[3])
-r = run([START, {"ev": "msg", "text": "Flow: Question; see notes", "calls": 0}, said("It is 4."), SETTLE])
-check("free text right after a separator is not the closed form", nudged(r[3]), r[3])
-r = run([START, {"ev": "msg", "text": "Flow: Question, Writing", "calls": 0}, said("It is 4."), SETTLE])
-check("a second row id beside the chat row owes the Exit list", nudged(r[3]), r[3])
-r = run([START, {"ev": "msg", "text": "Flow: Question", "calls": 1}, said("It is 4."), SETTLE])
-check("the chat row by its id with a tool call owes the Exit list", nudged(r[3]), r[3])
-r = run([START, {"ev": "msg", "text": "Flow: answer directly", "calls": 1}, said("It is 4.\n- ✓ source: calc.py:3"), SETTLE])
-check("Flow: answer directly with a tool call and an Exit list settles", r[3] is None, r[3])
-r = run([START, {"ev": "msg", "text": "`Flow: Question answered in chat, no file change` — reviewing a diff", "calls": 1}, said("Findings: none."), SETTLE])
-check("the chat row written by its Route name, with a tool call, owes the Exit list", nudged(r[3]), r[3])
-r = run([START, WORK, said("done"), {"ev": "settle", "outcome": "aborted"}, {"ev": "settle", "outcome": "error"}])
-check("an aborted or failed run is left alone", r[3] is None and r[4] is None, r[3:])
-KEPT = {"type": "custom", "customType": "other-extension"}
-r = run([START, WORK, said("done"), {"ev": "settle", "entries": [KEPT]}])
-check("entries another extension added are kept", ((r[3] or {}).get("entries") or [None])[0] == KEPT, r[3])
-r = run([{"ev": "start", **SKIPS["subagent, appended prompt"]}, WORK, said("done"), SETTLE])
-check("a subagent run gets no Exit reminder", r[3] is None, r[3])
-r = run([START, WORK, said("done"), SETTLE, START, WORK, said("done"), SETTLE])
-check("a new user prompt is checked again", nudged(r[3]) and nudged(r[7]), [r[3], r[7]])
-
-# --- a user message that arrives during a run is a prompt of its own: its reply is checked again ---
-r = run([START, WORK, said("done"), SETTLE, {"ev": "input", "behavior": "followUp"}, said("and more"), SETTLE])
-check("a queued user message gets its own Exit reminder", nudged(r[3]) and nudged(r[6]), [r[3], r[6]])
-r = run([START, WORK, said("done"), SETTLE, {"ev": "input", "behavior": "followUp", "source": "extension"}, said("x"), SETTLE])
-check("a message an extension sent does not", nudged(r[3]) and r[6] is None, [r[3], r[6]])
+# --- no Exit reminder (removed in L0): a final reply with no ✓ or ✗ line settles ---
+r = run([START, {"ev": "msg", "text": "Flow: Code flow, Small", "calls": 1}, {"ev": "msg", "text": "done"}, {"ev": "settle"}])
+check("a final reply with no Exit list settles", r[3] is None, r[3])
 
 # --- write and edit into a .git directory (config, hooks) ask first, like a risky command ---
 def fwrite(path, **kw): return {"ev": "tool", "tool": "write", "input": {"path": path, "content": "x"}, **kw}
@@ -332,14 +258,9 @@ if os.name != "nt":
 def twice(s): return dict(s, twice=True)
 r = run([twice(START)])
 check("loaded twice: the rules are added once", [f["path"] for f in r[0] or []] == [rules["path"], PROJECT["path"]], [f["path"] for f in r[0] or []])
-r = run([twice(START), twice(WORK), twice(said("done")), twice(SETTLE)])
-got = [e for e in (r[3] or {}).get("entries", []) if e.get("customType") == "armarium-exit"]
-check("loaded twice: one Exit reminder", len(got) == 1 and nudged(r[3]), r[3])
 r = run([twice(START), twice(FLOW), twice(bash("kill 1", ui=True, yes=True)), twice(bash("kill 1", ui=True, yes=False))])
 check("loaded twice: the user is asked once, and a yes runs the command", len((r[2] or {}).get("asked", [])) == 1 and not blocked(r[2]), r[2])
 check("loaded twice: a yes covers that one call only", len((r[3] or {}).get("asked", [])) == 1 and blocked(r[3]), r[3])
-r = run([twice(START), twice(READ)])
-check("loaded twice: the Flow gate still blocks", blocked(r[1]), r[1])
 r = run([START, FLOW, bash("kill 1", ui=True, yes=True, id="call_7"), bash("kill 1", ui=True, yes=False, id="call_7")])
 check("a yes is not kept for a later call with the same id", len((r[3] or {}).get("asked", [])) == 1 and blocked(r[3]), r[3])
 r = run([twice(START), twice(FLOW), twice(bash("kill 1", ui=True, yes=True, id="call_7")), twice(bash("kill 1", ui=True, yes=False, id="call_7"))])
