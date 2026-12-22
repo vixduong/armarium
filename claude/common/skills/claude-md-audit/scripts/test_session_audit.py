@@ -357,7 +357,8 @@ check('always loaded: characters per source at the first request',
       always == {'skill_listing': 300, 'hook_text': 70, 'agent_listing': 15, 'mcp_instructions': 7, 'output_style': 9}, always)
 p = subprocess.run([sys.executable, '-I', SCRIPT, al, '--skills'], capture_output=True, text=True, encoding='utf-8')
 check('--skills prints the always-loaded sources', 'always loaded' in p.stdout and 'skill_listing 300' in p.stdout and 'hook_text 70' in p.stdout, p.stdout[-300:] + p.stderr[-200:])
-# The skill audits against the short CLAUDE.md: no Route table, Flow line, Exit list, lead skill or numbered Code flow step.
-stale = re.findall(r'Flow:|Done-when|Exit (?:table|honesty|list)|lead skill|Route|Code flow|CLAUDE\.md step|step 8|Report row', open(os.path.join(HERE, '..', 'SKILL.md'), encoding='utf-8').read())
+# The skill audits against the short CLAUDE.md: no Route table, Flow line, Exit list, lead skill or numbered Code flow step,
+# no route in ## Tools and no memory frontmatter.
+stale = re.findall(r'Flow:|Done-when|Exit (?:table|honesty|list)|lead skill|Route|Code flow|CLAUDE\.md step|step 8|Report row|non-REPL|## Tools` route|frontmatter', open(os.path.join(HERE, '..', 'SKILL.md'), encoding='utf-8').read())
 check('SKILL.md expects nothing the old CLAUDE.md asked for', not stale, stale)
 sys.exit(1 if fails else 0)
