@@ -5,8 +5,8 @@ The files above call out to other projects. None of them are copied here.
 | What | Used by | Where to get it |
 |---|---|---|
 | `jq` | hooks | `brew install jq` |
-| `python3` | `bash-ban-shell-writes`, `codemode_ponytail_band.py`, `agent-no-downgrade`, `flow-skill-check`, `reviewer-gate`, `skill-model-invocable`, `skill-patch`, `armarium-links`, `bin/check`, armarium-pi's shell-write check | preinstalled on macOS; your package manager elsewhere |
-| `rtk` | `settings.example.json` hook, `RTK.md` | `brew install rtk` ([rtk-ai.app](https://www.rtk-ai.app/)) |
+| `python3` | `bash-ban-shell-writes`, `codemode_ponytail_band.py`, `agent-no-downgrade`, `write-fold-guard`, `skill-model-invocable`, `skill-patch`, `armarium-links`, `bin/check`, armarium-pi's shell-write check | preinstalled on macOS; your package manager elsewhere |
+| `rtk` | `run-cli-hook` (not wired since L0), `RTK.md` | `brew install rtk` ([rtk-ai.app](https://www.rtk-ai.app/)) |
 | `codebase-memory-mcp` | cbm hooks, the optional code graph in `CLAUDE.md` | [DeusData/codebase-memory-mcp](https://github.com/DeusData/codebase-memory-mcp), install script in its README |
 | `ponytail` plugin | `settings.example.json` | [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) |
 | `humanizer` plugin | `settings.example.json`, writing flow | [blader/humanizer](https://github.com/blader/humanizer) |

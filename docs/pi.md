@@ -1,6 +1,6 @@
 # Pi
 
-`pi/AGENTS.md` carries the same Route table and flows as `claude/common/CLAUDE.md`, written for [pi](https://github.com/earendil-works/pi)'s tools, the `pi-subagents` agents and the skills under `~/.agents/skills`. `pi/` is a pi package.
+`pi/AGENTS.md` carries the same rules as `claude/common/CLAUDE.md`, written for [pi](https://github.com/earendil-works/pi)'s tools, the `pi-subagents` agents and the skills under `~/.agents/skills`. `pi/` is a pi package.
 
 ## Install
 
@@ -16,11 +16,11 @@ Pi then loads `pi/armarium-pi/index.ts` from the repo, and before each run it ad
 
 ## Checks
 
-Pi runs none of the Claude Code hooks. In their place, armarium-pi blocks a run's first tool calls (at most two assistant messages' worth) until its `Flow:` line is written, and stops a destructive or credential command (`drop database`, `kill`, `rm -r`, force push, `--no-verify`, a git credential helper) until you say yes. With no UI, as in `pi --print`, that command is blocked and the model has to ask. A `bash` call made from a `codemode` script is checked the same way, and so is a `write` or `edit` into a `.git` directory. armarium-pi also hands each `bash` command of a `reviewer` or `oracle` subagent to `claude/common/hooks/bash-ban-shell-writes`, the hook Claude Code runs, and blocks the command when the hook does: those two write no file from `bash` at all. This needs `python3` or `python` on PATH; without it the command runs unchecked. No other session's `bash` command is checked for file writes. When a run whose `Flow:` line names a row other than `answer directly`, or names `answer directly` and called a tool, ends on a reply with no ✓ or ✗ line, armarium-pi gives it one more turn with a reminder, once per prompt; what the list says is not checked.
+Pi runs none of the Claude Code hooks. In their place, armarium-pi stops a destructive or credential command (`drop database`, `kill`, `rm -r`, force push, `--no-verify`, a git credential helper) until you say yes. With no UI, as in `pi --print`, that command is blocked and the model has to ask. A `bash` call made from a `codemode` script is checked the same way, and so is a `write` or `edit` into a `.git` directory. armarium-pi also hands each `bash` command of a `reviewer` or `oracle` subagent to `claude/common/hooks/bash-ban-shell-writes`, the hook Claude Code runs, and blocks the command when the hook does: those two write no file from `bash` at all. This needs `python3` or `python` on PATH; without it the command runs unchecked. No other session's `bash` command is checked for file writes. The block of tool calls before a `Flow:` line and the reminder for a missing Exit list were removed in L0, as `flow-skill-check` was for Claude Code.
 
 ## Limits
 
-The `Flow:` and command checks match patterns in the text. They catch the usual spellings, but miss a command hidden in a variable, `eval`, a script file or another language.
+The command checks match patterns in the text. They catch the usual spellings, but miss a command hidden in a variable, `eval`, a script file or another language.
 
 ## Subagents
 
