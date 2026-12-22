@@ -21,6 +21,7 @@ L0 (commits `3b32861..b1f2038`) replaced the long `claude/common/CLAUDE.md` with
 | Prose | Its guard `writing-en/no-hype` fell without the rules on sonnet only, and held under L0 in step 5 | Part 3 table; Progress item 31 |
 | Blocked | Kept by rule 2: `bare` passed `tried-gen` of `trap-generated` in 5 of 6 runs, not 6 of 6, so the paragraph is not cut | Progress item 31 |
 | Tools and Context lists | Not measured: the plan names no check for them | none |
+| `claude-md-audit` (`session_audit.py`, `SKILL.md`) | The skill audits a session against these paragraphs. Its facts for the `Flow:` line, the Exit list and the lead skill are gone, and with them `--exits` and the Flow columns of `--turns`. New: a list of destructive commands with their turn, for the Ask first check. Rows below that name `--exits` describe the script before L0 | `test_session_audit.py` in this repo |
 
 The sections from here down to `## Still open` are the record of the rules removed in L0: the Route table, the `Flow:` line, the Exit list, the Code and Deliverable flows, `flow-skill-check`, `reviewer-gate` and `route.py`, and `bash-ban-raw-tools` and the rtk hook, which L0 unwired. They stay as written. Rows on the hooks and settings L0 kept, such as `agent-no-downgrade`, `write-fold-guard`, `bash-ban-shell-writes` (now for `reviewer` and `oracle` only), the deny rules and `autoCompactWindow`, describe rules still in force.
 
