@@ -62,8 +62,20 @@ Windows and pi have their own steps: [claude/windows/README.md](claude/windows/R
 
 Before you commit here, run `git config core.hooksPath .githooks` once, so `bin/check` runs on each commit.
 
+## Upgrading from an install made before L0
+
+No step copies `settings.example.json` over your `settings.json`, so edit the live file by hand against `claude/unix/settings.example.json`:
+
+1. `hooks.Stop`: delete the block. `flow-skill-check` and `reviewer-gate` are gone from the repo; on a symlink install their links dangle and fail with exit 127 at the end of every turn.
+2. `hooks.PreToolUse`, matcher `Bash`: keep only `bash-ban-shell-writes`; drop `bash-ban-raw-tools` and the `run-cli-hook rtk hook claude` entry.
+3. `env.PONYTAIL_DEFAULT_MODE`: `"ultra"`.
+4. `enabledPlugins`: `"context-mode@context-mode": false`, in the same edit as step 2.
+5. `availableModels`, `modelSettings` and `advisorModel`: as in the example.
+6. `permissions.deny`: copy the array from the example.
+7. Remove the links in `~/.claude/hooks` to the five files the repo no longer has: `flow-skill-check`, `reviewer-gate`, `route.py`, `test_flow_skill_check.py` and `test_reviewer_gate.py`. `armarium-links` names such links at session start.
+
 ## Read before you copy
-- `CLAUDE.md` points at `~/.claude/commands/`, `~/.claude/skills/` and `~/.claude/projects/`. Those are folders on my machine, not files in this repo.
+- `CLAUDE.md` points at `~/.claude/agent-tuning.md`, `~/.claude/CODING_STANDARDS.md` and `~/.claude/rules/`, which the install copies from `claude/common/`.
 - `claude-md-audit` writes its reports to `/Users/Shared/claude-evals/` and adds rows to `~/projects/armarium/docs/rule-origins.md`. Change both paths in its step 7. Its prices in `session_audit.py` date from November 2026.
 - I run macOS and zsh. CI runs the self-tests on Linux and Windows; I have not used the setup there.
 

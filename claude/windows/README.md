@@ -20,9 +20,21 @@ pwsh claude\windows\install.ps1          # dry run: lists new / replace per file
 pwsh claude\windows\install.ps1 -Apply   # writes; each replaced file is copied to ~\.claude\backups\armarium-<time>\
 ```
 
-The installer adds one line to `CLAUDE.md`, the Two shells bullet under `## Tools` (Git Bash and PowerShell), and stops if that heading is missing. It copies the repo's own `skills/` (other skills on the machine stay), never touches `settings.json` or `settings.local.json`, and it never deletes: no setting calls the PowerShell hooks an older install left in `~\.claude\hooks` (`bash-ban-raw-tools.ps1`, `cbm-session-reminder.ps1`, `codemode-ponytail-band.ps1`, `memory-repo-symlink.ps1`, `run-cli-hook.ps1`), so delete them by hand.
+The installer adds one line to `CLAUDE.md`, the Two shells bullet under `## Tools` (Git Bash and PowerShell), and stops if that heading is missing. It copies the repo's own `skills/` (other skills on the machine stay), never touches `settings.json` or `settings.local.json`, and it never deletes: no setting calls the PowerShell hooks an older install left in `~\.claude\hooks` (`bash-ban-raw-tools.ps1`, `cbm-session-reminder.ps1`, `codemode-ponytail-band.ps1`, `memory-repo-symlink.ps1`, `run-cli-hook.ps1`), nor the five files L0 removed (`flow-skill-check`, `reviewer-gate`, `route.py`, `test_flow_skill_check.py` and `test_reviewer_gate.py`), so delete them by hand.
 
 Then merge `settings.example.json` into `~\.claude\settings.json` by hand, replace `C:/Users/YOU` with your profile path, and replace the `python.exe` path in every hook's `command` with what `uv python find --system 3.13` prints, in forward slashes (no uv: `(Get-Command python).Source`). That uv path is the minor-version junction, so `uv python upgrade` keeps it valid; avoid `~\.local\bin\python.exe`, a uv trampoline that starts one more process and becomes the hooks' parent PID. Each hook is exec form: `command` is the interpreter and `args` the script, so Claude Code starts `python.exe` directly instead of through Git Bash. A full path, since the user's project is the cwd.
+
+## Upgrading from an install made before L0
+
+`install.ps1` never touches `settings.json`, so edit `~\.claude\settings.json` by hand against `settings.example.json` here:
+
+1. `hooks.Stop`: delete the block. `flow-skill-check` and `reviewer-gate` are gone from the repo, but their old copies would keep running at the end of every turn.
+2. `hooks.PreToolUse`, matcher `Bash|PowerShell`: replace the entry whose `args` are `bash_gate.py rtk hook claude` with the `bash-ban-shell-writes` entry of the example.
+3. `env.PONYTAIL_DEFAULT_MODE`: `"ultra"`.
+4. `enabledPlugins`: `"context-mode@context-mode": false`, in the same edit as step 2.
+5. `availableModels`, `modelSettings` and `advisorModel`: as in the example.
+6. `permissions.deny`: copy the array from the example.
+7. Delete from `~\.claude\hooks` the stale copies of the five files the repo no longer has: `flow-skill-check`, `reviewer-gate`, `route.py`, `test_flow_skill_check.py` and `test_reviewer_gate.py`.
 
 ## Requirements
 
