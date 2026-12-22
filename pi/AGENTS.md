@@ -21,11 +21,10 @@
 - Code graph (codebase-memory-mcp), where the repo is indexed: callers and call paths before a refactor or a signature change. Run it as `~/.local/bin/codebase-memory-mcp cli <tool>` (flags = schema args in kebab-case).
 - Library and API facts come from the docs or a web search (`web_search`, `fetch_content`), not from memory. Pi's own docs are at the paths in the system prompt.
 - Skills: a skill is loaded with `read` on its SKILL.md (path in the skills list); that read is the skill call.
-- Agents, through the `subagent` tool: `scout` for repo recon, `researcher` for web facts, `worker` for a bounded change, `reviewer` for a finished diff, `oracle` for a decision. Their model and thinking live in pi settings `subagents.agentOverrides`; when to change one: `~/.pi/agent/agent-tuning.md`. A `subagent` result is not folded; a long one is cut and names the file that holds all of it: `read` that file.
+- Agents, through the `subagent` tool: `scout` for repo recon, `researcher` for web facts, `worker` for a bounded change, `reviewer` for a finished diff, `oracle` for a decision. Their model and thinking live in pi settings `subagents.agentOverrides`; pi sets none per call. A `subagent` result is not folded; a long one is cut and names the file that holds all of it: `read` that file.
 - Code judgement calls: `~/.pi/agent/CODING_STANDARDS.md`.
 - UI, scene and video work have gates in `~/.pi/agent/rules/`: `read` the one for your work before you start.
 - context-mode (pi extension) rewrites any tool result over 4 KB into a search pointer: read it with the `ctx_search` call the pointer gives. A result that feeds a write goes to a file first and is transformed there by a script: a folded result is the pointer, not the data. A `read` with `offset`/`limit` stays whole; a `read` of a file over 16 KB with no range is denied.
-- RTK (pi extension): every `bash` call, `codemode`'s `tools.bash` included, is rewritten to `rtk <cmd>` and condensed; unfiltered → `rtk proxy <cmd>`. Details: `~/.pi/agent/RTK.md`.
 - Hooks (armarium-pi): a destructive or credential command (drop, kill, `rm -r`, force push, `--no-verify`, credential helper), and a `write` or `edit` into a `.git` directory, waits for the user's yes; with no UI it is blocked, so ask in the reply. In a pi subagent a matched command is always blocked: run it yourself after the user's yes. As a `reviewer` or `oracle` subagent, a `bash` command that writes a file is blocked. These are pattern checks on the text: "Ask first" still binds you.
 
 ## Context
