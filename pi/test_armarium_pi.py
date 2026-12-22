@@ -214,10 +214,10 @@ check("a nested call before the Flow line is blocked", blocked(r[5]) and "Flow:"
 # --- shell writes: a bash command goes through claude/common/hooks/bash-ban-shell-writes, the hook Claude Code runs ---
 r = run([START, FLOW, bash("echo x > f.txt", ui=True, yes=True), bash("make check > log 2>&1"), bash("sed -i 's/a/b/' f", parent="call_1"),
          {"ev": "tool", "tool": "ctx_execute", "input": {"language": "python", "code": "print(1 > 0)\nprint('a' > 'b')"}}])
-check("bash: echo into a file is blocked", blocked(r[2]) and "writes a file" in reason(r[2]), r[2])
+check("bash: echo into a file runs: the hook gates reviewer and oracle only", not blocked(r[2]), r[2])
 check("bash: a blocked write does not ask the user", not (r[2] or {}).get("asked"), r[2])
 check("bash: a log redirect runs", not blocked(r[3]), r[3])
-check("bash nested in a codemode script: sed -i is blocked", blocked(r[4]) and "sed -i" in reason(r[4]), r[4])
+check("bash nested in a codemode script: sed -i runs", not blocked(r[4]), r[4])
 check("ctx_execute code is not read as shell", not blocked(r[5]), r[5])
 r = run([START, FLOW, bash("echo x > f.txt"), bash("rm -rf build")], path=os.path.join(HERE, "no-such-dir"))
 check("no python on PATH: the write check lets the command through", not blocked(r[2]), r[2])

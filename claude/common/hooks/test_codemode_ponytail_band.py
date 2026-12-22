@@ -8,7 +8,7 @@ HOOK = [sys.executable, os.path.join(here, "codemode_ponytail_band.py")]
 SHIM = next((p for p in (os.path.join(here, "codemode-ponytail-band"), os.path.join(here, "..", "..", "unix", "hooks", "codemode-ponytail-band")) if os.path.exists(p)), None)
 
 
-def run(hooks_field, code_mode, registered=True, hook=HOOK):
+def run(hooks_field, code_mode, registered=True, settings=None, hook=HOOK):
     home = tempfile.mkdtemp()
     plugin = os.path.join(home, "cache", "ponytail", "5.3.3")
     os.makedirs(os.path.join(plugin, ".claude-plugin"))
@@ -18,6 +18,9 @@ def run(hooks_field, code_mode, registered=True, hook=HOOK):
     reg = {"plugins": {"ponytail@ponytail": [{"installPath": plugin}]}} if registered else {"plugins": {}}
     with open(os.path.join(home, ".claude", "plugins", "installed_plugins.json"), "w") as f:
         json.dump(reg, f)
+    if settings is not None:
+        with open(os.path.join(home, ".claude", "settings.json"), "w") as f:
+            json.dump(settings, f)
     env = {"HOME": home, "PATH": os.environ["PATH"], "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": code_mode}
     if sys.platform == "win32":  # PowerShell reads USERPROFILE, and needs SystemRoot to start
         env.update(USERPROFILE=home, SystemRoot=os.environ["SystemRoot"])
@@ -27,8 +30,12 @@ def run(hooks_field, code_mode, registered=True, hook=HOOK):
 
 BAND = ["./hooks/claude-codex-hooks.json", "./hooks/claude-band.json"]
 NO_BAND = ["./hooks/claude-codex-hooks.json"]
-WARN = [(BAND, "1", True), ("./hooks/claude-band.json", "1", True)]          # array and single-string forms
-SILENT = [(NO_BAND, "1", True), (BAND, "0", True), (BAND, "", True), (BAND, "1", False)]
+PONY_ON, PONY_OFF = {"enabledPlugins": {"ponytail@ponytail": True}}, {"enabledPlugins": {"ponytail@ponytail": False}}
+WARN = [(BAND, "1", True), ("./hooks/claude-band.json", "1", True),          # array and single-string forms
+        (BAND, "1", True, PONY_ON)]
+
+SILENT = [(NO_BAND, "1", True), (BAND, "0", True), (BAND, "", True), (BAND, "1", False),
+          (BAND, "1", True, PONY_OFF)]  # ponytail off in settings: its band cannot load
 
 fails = 0
 if sys.platform != "win32":  # a file name cannot hold a quote there

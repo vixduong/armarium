@@ -62,6 +62,7 @@ REVIEW = {"subagent_type": "reviewer"}
 # (name, tool_input, transcript_path, exit code, text the block message must hold)
 EFFORT = [
     ("fable / high, no effort", REVIEW, FABLE_HIGH, 2, 'effort: "high"'),
+    ("the effort block cites agent-tuning.md", REVIEW, FABLE_HIGH, 2, 'Pass `effort: "high"` (agent-tuning.md)'),
     ("fable / high, effort below", dict(REVIEW, effort="medium"), FABLE_HIGH, 2, 'effort: "high"'),
     ("fable / high, effort high", dict(REVIEW, effort="high"), FABLE_HIGH, 0, ""),
     ("fable / high, effort above", dict(REVIEW, effort="xhigh"), FABLE_HIGH, 0, ""),

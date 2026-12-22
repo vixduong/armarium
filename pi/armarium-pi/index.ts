@@ -1,6 +1,6 @@
 // armarium-pi: loads armarium's pi rules (AGENTS.md) as a context file, its ~/.pi/agent/ pointers resolved to the repo's
 // shared docs; blocks tool calls until the run's `Flow:` line is written; asks the user before destructive or credential commands;
-// blocks a bash command that writes a file, as judged by the hook Claude Code runs (claude/common/hooks/bash-ban-shell-writes);
+// blocks a bash command of a reviewer or oracle subagent that writes a file, as judged by the hook Claude Code runs (claude/common/hooks/bash-ban-shell-writes);
 // gives a run one more turn when its final reply has no Exit list.
 // Self-test: python3 -I pi/test_armarium_pi.py
 import { spawnSync } from "node:child_process";

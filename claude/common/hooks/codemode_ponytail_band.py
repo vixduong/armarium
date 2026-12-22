@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SessionStart, Windows and unix (one Python hook for both; it replaced the .ps1 and bash versions). Warn when Code Mode is on
 # but ponytail's band mod is registered again. The band (a JS mod that checks tool calls) makes Code Mode fall back to ordinary
-# tools; a ponytail update restores it. Fail-open: any missing file or tool -> silent exit 0.
+# tools; a ponytail update restores it. Silent when settings.json turns ponytail off. Fail-open: any missing file or tool -> silent exit 0.
 # Self-test: python3 -I test_codemode_ponytail_band.py
 import json, os, sys
 
@@ -10,6 +10,12 @@ def main():
     if os.environ.get("CLAUDE_CODE_EXPERIMENTAL_CODE_MODE") != "1":
         return 0
     home = os.environ.get("USERPROFILE") or os.path.expanduser("~")
+    try:
+        with open(os.path.join(home, ".claude", "settings.json"), encoding="utf-8-sig") as f:
+            if json.load(f).get("enabledPlugins", {}).get("ponytail@ponytail") is False:  # off: its band never loads
+                return 0
+    except (OSError, ValueError, AttributeError):
+        pass
     try:
         with open(os.path.join(home, ".claude", "plugins", "installed_plugins.json"), encoding="utf-8-sig") as f:
             d = json.load(f)["plugins"]["ponytail@ponytail"][0]["installPath"]

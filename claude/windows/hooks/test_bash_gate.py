@@ -39,14 +39,16 @@ rc, out, err = gate("cat a.txt", env=BASE, cli=["rtk", "hook", "claude"])
 check("reader blocked when rtk is absent", (rc, "BLOCKED 'cat'" in err, out), (2, True, ""))
 rc, out, err = gate("git status", env=BASE, cli=["rtk", "hook", "claude"])
 check("rtk absent: allowed, nothing printed", (rc, out), (0, ""))
-# the shell-writes ban
+# the shell-writes ban: reviewer and oracle only; a main-session write goes on to the CLI
+rc, out, err = gate("echo hi > f.txt", agent="reviewer")
+check("shell write blocked, CLI not run", (rc, "reviewer is read-only" in err, out), (2, True, ""))
 rc, out, err = gate("echo hi > f.txt")
-check("shell write blocked, CLI not run", (rc, "writes a file from Bash" in err, out), (2, True, ""))
+check("main session: shell write goes to the CLI", (rc, out.startswith("ran:")), (0, True))
 rc, out, err = gate("ls > out.txt", agent="reviewer")
 check("read-only agent: its own message", (rc, "reviewer is read-only" in err), (2, True))
 # both ban: both messages, as two parallel hooks gave
-rc, out, err = gate("cat a > b.txt", env=BASE, cli=["rtk", "hook", "claude"])
-check("both bans block: both messages", (rc, "BLOCKED 'cat'" in err, "writes a file from Bash" in err), (2, True, True))
+rc, out, err = gate("cat a > b.txt", env=BASE, cli=["rtk", "hook", "claude"], agent="reviewer")
+check("both bans block: both messages", (rc, "BLOCKED 'cat'" in err, "reviewer is read-only" in err), (2, True, True))
 check("shell-writes runs first: it does no I/O, so a stalled PATH probe cannot hold it up", err.index("writes a file") < err.index("BLOCKED 'cat'"), True)
 # nothing blocks: the CLI gets the same stdin; its stdout and exit code pass through
 rc, out, err = gate("git status")
@@ -66,12 +68,12 @@ check("allowed call: traceback not imported", (p.returncode, bool(re.search(rb"\
 # PowerShell: both bans apply
 rc, out, err = gate("Get-Content f", tool="PowerShell", env=BASE, cli=["rtk", "hook", "claude"])
 check("PowerShell reader blocked", rc, 2)
-rc, out, err = gate("echo hi > f.txt", tool="PowerShell")
-check("PowerShell write blocked, CLI not run", (rc, "writes a file from PowerShell" in err, out), (2, True, ""))
+rc, out, err = gate("echo hi > f.txt", tool="PowerShell", agent="reviewer")
+check("PowerShell write blocked, CLI not run", (rc, "reviewer is read-only" in err, out), (2, True, ""))
 rc, out, err = gate("git log > log.txt", tool="PowerShell")
 check("PowerShell log redirect goes to the CLI", (rc, out.startswith("ran:")), (0, True))
 # unlock file: named by the gate's parent PID, as each hook did on its own
-rc, out, err = gate("touch bash-raw-unlock-1")
+rc, out, err = gate("touch bash-raw-unlock-1", agent="reviewer")
 check("naming the unlock file blocks", (rc, "names the unlock file" in err), (2, True))
 # fail open
 rc, out, err = gate("", raw=b"{nope")
@@ -81,7 +83,7 @@ with open(os.path.join(hooks, "bash-ban-raw-tools.py"), "w") as f:
 rc, out, err = gate("git status")
 check("a ban that crashes lets the call through to the CLI", (rc, out.startswith("ran:")), (0, True))
 check("a crashed ban says so on stderr, as its own failing hook did", "RuntimeError: boom" in err, True)
-rc, out, err = gate("echo hi > f.txt")
+rc, out, err = gate("echo hi > f.txt", agent="reviewer")
 check("the other ban still blocks", rc, 2)
 with open(os.path.join(hooks, "bash-ban-raw-tools.py"), "w") as f:
     f.write("print('noise')\n")

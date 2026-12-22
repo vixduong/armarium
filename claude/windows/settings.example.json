@@ -231,6 +231,19 @@
         ]
       },
       {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "C:/Users/YOU/AppData/Roaming/uv/data/python/cpython-3.13-windows-x86_64-none/python.exe",
+            "args": [
+              "C:/Users/YOU/.claude/hooks/bash-ban-shell-writes"
+            ],
+            "timeout": 30
+          }
+        ]
+      },
+      {
         "matcher": "Write|Edit|MultiEdit",
         "hooks": [
           {

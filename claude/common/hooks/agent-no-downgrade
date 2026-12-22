@@ -3,7 +3,7 @@
 # agent-tuning.md lists in its "Drop when" column. Agents whose default model is unknown (no frontmatter
 # file, `inherit`) pass. Reason: a review handed to a cheap model shows up only as the bug it missed.
 # It also holds a `reviewer` or `oracle` call at the calling session's effort when that session runs on opus or fable
-# above medium (CLAUDE.md, ## Subagents, Effort). A transcript or an effort value it cannot read lets the call through.
+# above medium (agent-tuning.md, "Effort of a review"). A transcript or an effort value it cannot read lets the call through.
 # Self-test: python3 -I ~/.claude/hooks/test_agent_no_downgrade.py
 import json, os, re, sys
 
@@ -84,7 +84,7 @@ if agent in ("reviewer", "oracle"):  # after the model check, so a transcript th
             and EFFORT.index(who[1]) > max(EFFORT.index("medium"), EFFORT.index(have)):
         sys.stderr.write(
             "BLOCKED: this session runs on %s at effort %s and `%s` would run at %s. "
-            "Pass `effort: \"%s\"` (CLAUDE.md, ## Subagents, Effort).\n" % (who[0], who[1], agent, have, who[1])
+            "Pass `effort: \"%s\"` (agent-tuning.md).\n" % (who[0], who[1], agent, have, who[1])
         )
         sys.exit(2)
 sys.exit(0)

@@ -1,7 +1,7 @@
 # Coding standards: judgement calls
 
 This file holds only the calls a linter, typechecker, test, or hook cannot make. Anything a machine can check belongs in a lint rule, test, or hook instead.
-CLAUDE.md points here from **Surgical**. Code review (`code-review` Standards axis, `reviewer`) reads this file as the standard.
+CLAUDE.md points here for code judgement calls. Code review (`code-review` Standards axis, `reviewer`) reads this file as the standard.
 
 ## Scope of a change
 - **Unrequested refactor or rename**: suggest it in the final reply and keep it out of the diff.
@@ -15,11 +15,11 @@ CLAUDE.md points here from **Surgical**. Code review (`code-review` Standards ax
 
 ## Trust boundaries
 - **Untrusted input** (file, URL, clipboard, network, user text) is validated at the point it enters, with the narrowest shape that works. A JSON parse is not validation.
-- **Raw HTML only from a renderer you configured safely.** Before you use `dangerouslySetInnerHTML`/`innerHTML`, name the library that produced the HTML and the option that blocks script or link injection (e.g. KaTeX `trust: false`), in a one-line comment. Then run `security-review` (CLAUDE.md step 8).
+- **Raw HTML only from a renderer you configured safely.** Before you use `dangerouslySetInnerHTML`/`innerHTML`, name the library that produced the HTML and the option that blocks script or link injection (e.g. KaTeX `trust: false`), in a one-line comment. Then run `security-review`.
 - **Choosing the error surface** (inline, toast, `role=alert`) and its wording is a judgement call. That a failed parse keeps the old data belongs in a test.
 
 ## Tests
-- **The edge list is a checklist, not a quota.** Pick the cases from CLAUDE.md step 6 that can actually happen for this input. Write one test per case that the code handles differently.
+- **The edge list is a checklist, not a quota.** The list: happy path, failure, empty/null, boundary, concurrency, time zone, unicode, overflow, permission, network, partial failure. Pick the cases that can actually happen for this input. Write one test per case that the code handles differently.
 - **A test asserts behavior a user or caller can see.** Use a role, label, or text. Reach for a private field or class name only when nothing visible exists.
 - **A reviewer's finding becomes a test first**, seen red, then fixed.
 

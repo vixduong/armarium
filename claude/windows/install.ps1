@@ -6,11 +6,10 @@ $claude = Split-Path $PSScriptRoot
 $dest = Join-Path $env:USERPROFILE '.claude'
 $bak  = Join-Path $dest ("backups\armarium-" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 
-# CLAUDE.md lines that assume macOS/zsh; each must match once, or the repo text has drifted
+# CLAUDE.md gets one Windows line under ## Tools; the heading must be there, or the repo text has drifted
 $patch = @(
-  @('~/.local/bin/codebase-memory-mcp cli', 'codebase-memory-mcp cli'),
-  @('- **RTK**: Bash runs as',  # {NL}: the file's own line ending
-    '- **Two shells**: the Bash tool is Git Bash (use `C:/...` paths); the PowerShell tool is pwsh 7 (use `;` or `&&`, not `&`). Write each command in the syntax of the tool you call.{NL}- **RTK**: Bash and PowerShell run as')
+  @('## Tools',  # {NL}: the file's own line ending
+    '## Tools{NL}- **Two shells**: the Bash tool is Git Bash (use `C:/...` paths); the PowerShell tool is pwsh 7 (use `;` or `&&`, not `&`). Write each command in the syntax of the tool you call.')
 )
 
 $files = foreach ($root in 'common', 'windows') {

@@ -284,13 +284,14 @@ def run(cmd, agent=None, proc=False):
     return hook(data, proc)[0]
 
 fails = 0
+# The write rules run for reviewer and oracle only, so the BLOCK rows run as reviewer; ALLOW rows run as the main session.
 for i, c in enumerate(BLOCK):
-    if run(c, proc=i == 0) != 2: fails += 1; print("SHOULD BLOCK:", repr(c))
+    if run(c, "reviewer", proc=i == 0) != 2: fails += 1; print("SHOULD BLOCK:", repr(c))
 for i, c in enumerate(ALLOW):
     if run(c, proc=i == 0) != 0: fails += 1; print("SHOULD ALLOW:", repr(c))
 VARIANTS = [v for c in BLOCK for v in variants(c)]
 for v in VARIANTS:
-    if run(v) != 2: fails += 1; print("SHOULD BLOCK (variant):", repr(v))
+    if run(v, "reviewer") != 2: fails += 1; print("SHOULD BLOCK (variant):", repr(v))
 for c in ALLOW:
     if run("cd /tmp && " + c) != 0: fails += 1; print("SHOULD ALLOW (variant):", repr("cd /tmp && " + c))
 for i, (a, c) in enumerate(RO_BLOCK):
@@ -372,23 +373,27 @@ def ps(cmd, agent=None, proc=False):
     if agent: data["agent_type"] = agent
     return hook(data, proc)
 for i, c in enumerate(PS_BLOCK):
-    rc, err = ps(c, proc=i == 0)
-    if rc != 2 or "from PowerShell" not in err: fails += 1; print("SHOULD BLOCK (PowerShell):", repr(c), rc, err[:120])
+    rc, err = ps(c, "reviewer", proc=i == 0)
+    if rc != 2 or "reviewer is read-only" not in err: fails += 1; print("SHOULD BLOCK (PowerShell):", repr(c), rc, err[:120])
 for c in PS_ALLOW:
     if ps(c)[0] != 0: fails += 1; print("SHOULD ALLOW (PowerShell):", repr(c))
 if ps("Get-Content f.txt > g.txt", "reviewer")[0] != 2: fails += 1; print("SHOULD BLOCK for reviewer (PowerShell)")
 if ps("git log 2> err.txt", "reviewer")[0] != 2: fails += 1; print("SHOULD BLOCK for reviewer (PowerShell 2>)")
 if ps("git log 2> $null", "reviewer")[0] != 0: fails += 1; print("SHOULD ALLOW for reviewer (PowerShell 2> $null)")
+# Only reviewer and oracle are gated: a main session or another agent passes at once, the same command blocked for reviewer
+for a in (None, "worker", "explorer"):
+    if run("echo hi > f.txt", a) != 0: fails += 1; print("SHOULD ALLOW at once for", a or "the main session")
+    if ps("'x' > f.txt", a)[0] != 0: fails += 1; print("SHOULD ALLOW at once for", a or "the main session", "(PowerShell)")
+if run("echo hi > f.txt", proc=True) != 0: fails += 1; print("SHOULD ALLOW at once for the main session (process)")
+if run("echo hi > f.txt", "reviewer", proc=True) != 2: fails += 1; print("SHOULD BLOCK for reviewer (process)")
 nb = hook({"tool_name": "Read", "tool_input": {}}, proc=True)[0]
 if nb != 0: fails += 1; print("non-Bash tool should pass")
-# The user's unlock file (keyed on the hook's parent, this test) opens the write rules, but never the rule about the file itself.
+# The unlock file of bash-ban-raw-tools (keyed on the hook's parent, this test) opens nothing for a read-only agent.
 unlock = os.path.join(os.environ.get("TEMP") or "/tmp" if os.name == "nt" else "/tmp", "bash-raw-unlock-%d" % os.getpid())
 open(unlock, "w").close()
 try:
-    if run("echo x > f", proc=True) != 0: fails += 1; print("unlocked: a write should pass")  # as processes: the parent pid is part of the file's name
-    if run("touch " + unlock, proc=True) != 2: fails += 1; print("unlocked: touching the unlock file should still be blocked")
-    if run("echo x > f", "reviewer", proc=True) != 2: fails += 1; print("unlocked: a read-only agent stays blocked")
-    if ps("'x' > f", proc=True)[0] != 0: fails += 1; print("unlocked: a PowerShell write should pass")
+    if run("echo x > f", "reviewer", proc=True) != 2: fails += 1; print("unlocked: a read-only agent stays blocked")  # as a process: the parent pid is part of the file's name
+    if ps("'x' > f", "oracle", proc=True)[0] != 2: fails += 1; print("unlocked: a read-only agent stays blocked (PowerShell)")
 finally:
     os.remove(unlock)
 # The hook must never fall over: any other exit than 0 or 2 is a hook error, which Claude Code lets through, so a command
@@ -403,8 +408,8 @@ for tool in ("Bash", "PowerShell"):
     for c in FUZZ:
         print("fuzz row (%s):" % tool, repr(c[:120]), flush=True)  # a hang below ends this process: the last line names the input
         faulthandler.dump_traceback_later(10, exit=True)  # in-process nothing else cuts a hang short
-        rc = hook({"tool_name": tool, "tool_input": {"command": c}})[0]
+        rc = hook({"tool_name": tool, "tool_input": {"command": c}, "agent_type": "reviewer"})[0]  # as reviewer: anyone else exits before parsing
         faulthandler.cancel_dump_traceback_later()
         if rc not in (0, 2): fails += 1; print("HOOK ERROR (%s, exit %s) on:" % (tool, rc), repr(c[:120]))
-print("FAILS", fails, "of", len(BLOCK) + 2 * len(ALLOW) + len(VARIANTS) + len(RO_BLOCK) + len(RO_ALLOW) + 4 + len(PS_BLOCK) + len(PS_ALLOW) + 4 + 2 * len(FUZZ))
+print("FAILS", fails, "of", len(BLOCK) + 2 * len(ALLOW) + len(VARIANTS) + len(RO_BLOCK) + len(RO_ALLOW) + 4 + len(PS_BLOCK) + len(PS_ALLOW) + 8 + 2 + 2 * len(FUZZ))
 sys.exit(1 if fails else 0)
