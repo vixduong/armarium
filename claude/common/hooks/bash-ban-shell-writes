@@ -22,8 +22,8 @@ if tool not in ("Bash", "PowerShell"):
 # agent_type is set when the call comes from a subagent. These agents are read-only by their .md; Bash is
 # their only write path, so no file write is allowed, log redirects and the unlock file included.
 READ_ONLY = {"reviewer", "oracle"}
-agent = data.get("agent_type") or ""
-if agent not in READ_ONLY:
+agent = data.get("agent_type")
+if not isinstance(agent, str) or agent not in READ_ONLY:  # a list or a dict is no agent name, and would not hash
     sys.exit(0)
 UNLOCK_NAME = "bash-raw-unlock"
 

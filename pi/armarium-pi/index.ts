@@ -54,10 +54,12 @@ const onPath = (names: string[]): string | undefined => {
 		for (const name of names) if (isAbsolute(dir) && existsSync(join(dir, name))) return join(dir, name);
 };
 // The hook's reason when it blocks (exit 2). No python, a timeout or any other exit lets the command through, as the hook itself fails open.
+const READ_ONLY = new Set(["reviewer", "oracle"]); // the hook's READ_ONLY: it passes any other agent at once, so no python is started for one
 const shellWrite = (command: string, agent?: string): string | undefined => {
+	if (!agent || !READ_ONLY.has(agent)) return;
 	const python = onPath(process.platform === "win32" ? ["python.exe", "python3.exe"] : ["python3", "python"]);
 	if (!python) return;
-	const input = JSON.stringify({ tool_name: "Bash", tool_input: { command }, ...(agent ? { agent_type: agent } : {}) }); // reviewer, oracle: read-only rules
+	const input = JSON.stringify({ tool_name: "Bash", tool_input: { command }, agent_type: agent });
 	const r = spawnSync(python, [WRITES_HOOK], { input, encoding: "utf8", timeout: 5000 });
 	return r.status === 2 ? r.stderr.trim().replace(/^BLOCKED:\s*/, "") : undefined;
 };

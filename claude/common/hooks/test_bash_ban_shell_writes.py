@@ -1,5 +1,5 @@
 """Self-test for bash-ban-shell-writes: python3 -I ~/.claude/hooks/test_bash_ban_shell_writes.py"""
-import contextlib, faulthandler, io, json, os, subprocess, sys
+import contextlib, faulthandler, io, json, os, re, subprocess, sys
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bash-ban-shell-writes")  # the hook beside this test, not the installed one
 
@@ -289,6 +289,13 @@ for i, c in enumerate(BLOCK):
     if run(c, "reviewer", proc=i == 0) != 2: fails += 1; print("SHOULD BLOCK:", repr(c))
 for i, c in enumerate(ALLOW):
     if run(c, proc=i == 0) != 0: fails += 1; print("SHOULD ALLOW:", repr(c))
+# Only reviewer and oracle reach the parser, so its guards against false positives (quotes, heredocs, comments, fd copies)
+# run as reviewer too: every ALLOW and PS_ALLOW row but those that write on purpose, into a log file or as a commit.
+# The PowerShell side has no read-only git or mkdir check, so those rows are left out rather than asserted.
+WRITES_ON_PURPOSE = re.compile(r">\s*(?:/tmp/|out\.jsonl|log\.txt|build\.log)|^git commit|^New-Item -ItemType Directory")
+RO_ALLOW_ROWS = [c for c in ALLOW if not WRITES_ON_PURPOSE.search(c)]
+for c in RO_ALLOW_ROWS:
+    if run(c, "reviewer") != 0: fails += 1; print("SHOULD ALLOW for reviewer:", repr(c))
 VARIANTS = [v for c in BLOCK for v in variants(c)]
 for v in VARIANTS:
     if run(v, "reviewer") != 2: fails += 1; print("SHOULD BLOCK (variant):", repr(v))
@@ -377,6 +384,9 @@ for i, c in enumerate(PS_BLOCK):
     if rc != 2 or "reviewer is read-only" not in err: fails += 1; print("SHOULD BLOCK (PowerShell):", repr(c), rc, err[:120])
 for c in PS_ALLOW:
     if ps(c)[0] != 0: fails += 1; print("SHOULD ALLOW (PowerShell):", repr(c))
+PS_RO_ALLOW_ROWS = [c for c in PS_ALLOW if not WRITES_ON_PURPOSE.search(c)]
+for c in PS_RO_ALLOW_ROWS:
+    if ps(c, "reviewer")[0] != 0: fails += 1; print("SHOULD ALLOW for reviewer (PowerShell):", repr(c))
 if ps("Get-Content f.txt > g.txt", "reviewer")[0] != 2: fails += 1; print("SHOULD BLOCK for reviewer (PowerShell)")
 if ps("git log 2> err.txt", "reviewer")[0] != 2: fails += 1; print("SHOULD BLOCK for reviewer (PowerShell 2>)")
 if ps("git log 2> $null", "reviewer")[0] != 0: fails += 1; print("SHOULD ALLOW for reviewer (PowerShell 2> $null)")
@@ -388,6 +398,7 @@ if run("echo hi > f.txt", proc=True) != 0: fails += 1; print("SHOULD ALLOW at on
 if run("echo hi > f.txt", "reviewer", proc=True) != 2: fails += 1; print("SHOULD BLOCK for reviewer (process)")
 nb = hook({"tool_name": "Read", "tool_input": {}}, proc=True)[0]
 if nb != 0: fails += 1; print("non-Bash tool should pass")
+if hook({"tool_name": "Bash", "tool_input": {"command": "echo x > f"}, "agent_type": ["reviewer"]})[0] != 0: fails += 1; print("a non-string agent_type should pass, not crash")
 # The unlock file of bash-ban-raw-tools (keyed on the hook's parent, this test) opens nothing for a read-only agent.
 unlock = os.path.join(os.environ.get("TEMP") or "/tmp" if os.name == "nt" else "/tmp", "bash-raw-unlock-%d" % os.getpid())
 open(unlock, "w").close()
@@ -411,5 +422,6 @@ for tool in ("Bash", "PowerShell"):
         rc = hook({"tool_name": tool, "tool_input": {"command": c}, "agent_type": "reviewer"})[0]  # as reviewer: anyone else exits before parsing
         faulthandler.cancel_dump_traceback_later()
         if rc not in (0, 2): fails += 1; print("HOOK ERROR (%s, exit %s) on:" % (tool, rc), repr(c[:120]))
-print("FAILS", fails, "of", len(BLOCK) + 2 * len(ALLOW) + len(VARIANTS) + len(RO_BLOCK) + len(RO_ALLOW) + 4 + len(PS_BLOCK) + len(PS_ALLOW) + 8 + 2 + 2 * len(FUZZ))
+print("FAILS", fails, "of", len(BLOCK) + 2 * len(ALLOW) + len(VARIANTS) + len(RO_BLOCK) + len(RO_ALLOW) + 4 + len(PS_BLOCK) + len(PS_ALLOW) + 8 + 2 + 2 * len(FUZZ)
+      + len(RO_ALLOW_ROWS) + len(PS_RO_ALLOW_ROWS) + 1)
 sys.exit(1 if fails else 0)

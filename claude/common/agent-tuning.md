@@ -21,7 +21,7 @@ Checkable batch → run everything at `low`, re-run only the failures at `high`.
 
 **Escalate only.** A per-call `model` raises an agent's tier, never lowers it; the only drops are the "Drop when" cells, used when their condition holds and named in the report. A review moved to a cheap tier fails silently: you see it only as the bug it missed. The hook `agent-no-downgrade` blocks any other drop.
 
-**Effort of a review.** A `reviewer` or `oracle` call from a session on opus or fable above `medium` passes that session's effort; `agent-no-downgrade` blocks a lower one.
+**Effort of a review.** A `reviewer` or `oracle` call from a session on opus or fable above `medium` passes that session's effort: run `printenv CLAUDE_EFFORT` in Bash to read it, and tell a subagent your level. `agent-no-downgrade` blocks a lower one.
 
 ## Per agent
 | Agent | Default | Why | Raise when | Drop when |

@@ -215,13 +215,13 @@ check("a nested call before the Flow line is blocked", blocked(r[5]) and "Flow:"
 r = run([START, FLOW, bash("echo x > f.txt", ui=True, yes=True), bash("make check > log 2>&1"), bash("sed -i 's/a/b/' f", parent="call_1"),
          {"ev": "tool", "tool": "ctx_execute", "input": {"language": "python", "code": "print(1 > 0)\nprint('a' > 'b')"}}])
 check("bash: echo into a file runs: the hook gates reviewer and oracle only", not blocked(r[2]), r[2])
-check("bash: a blocked write does not ask the user", not (r[2] or {}).get("asked"), r[2])
 check("bash: a log redirect runs", not blocked(r[3]), r[3])
 check("bash nested in a codemode script: sed -i runs", not blocked(r[4]), r[4])
 check("ctx_execute code is not read as shell", not blocked(r[5]), r[5])
-r = run([START, FLOW, bash("echo x > f.txt"), bash("rm -rf build")], path=os.path.join(HERE, "no-such-dir"))
-check("no python on PATH: the write check lets the command through", not blocked(r[2]), r[2])
-check("no python on PATH: the risky-command check still blocks", blocked(r[3]), r[3])
+r = run([{"ev": "start", "opts": {"appendSystemPrompt": '<active_agent name="reviewer"/>'}}, bash("echo x > f.txt"), bash("rm -rf build")],
+        path=os.path.join(HERE, "no-such-dir"))  # as reviewer: no other session reaches the write check
+check("no python on PATH: the write check lets the command through", not blocked(r[1]), r[1])
+check("no python on PATH: the risky-command check still blocks", blocked(r[2]), r[2])
 for name in ["subagent, appended prompt", "-nc"]:
     r = run([{"ev": "start", **SKIPS[name]}, bash("git push --force")])
     check(name + ": risky still blocked", blocked(r[1]), r[1])
@@ -312,6 +312,19 @@ r = run([{"ev": "start", **SKIPS["subagent, appended prompt"]}, bash("make check
 check("worker subagent: a log redirect runs", not blocked(r[1]), r[1])
 r = run([RO, START, FLOW, bash("make check > /tmp/check.log 2>&1")])
 check("the main session after it is not read-only", not blocked(r[3]), r[3])
+r = run([RO, bash("rm -rf build", ui=True, yes=True)])
+check("reviewer subagent: a write that is also risky is blocked without asking the user", blocked(r[1]) and not r[1]["asked"], r[1])
+# Only reviewer and oracle reach the hook, so no other session starts python for a bash call: a fake python that blocks
+# everything shows who called it.
+if os.name != "nt":
+    fake = tempfile.mkdtemp()
+    with open(os.path.join(fake, "python3"), "w") as f:
+        f.write("#!/bin/sh\n/bin/cat > /dev/null\necho 'BLOCKED: spawned' >&2\nexit 2\n")
+    os.chmod(os.path.join(fake, "python3"), 0o755)
+    r = run([START, FLOW, bash("ls"), {"ev": "start", **SKIPS["subagent, appended prompt"]}, bash("ls"), RO, bash("ls")], path=fake)
+    check("main session: no python started for a bash call", not blocked(r[2]), r[2])
+    check("worker subagent: no python started for a bash call", not blocked(r[4]), r[4])
+    check("reviewer subagent: the hook still runs", blocked(r[6]) and "spawned" in reason(r[6]), r[6])
 
 # --- loaded twice in one session (a second path to the same package, or -e beside it): each effect happens once ---
 def twice(s): return dict(s, twice=True)
