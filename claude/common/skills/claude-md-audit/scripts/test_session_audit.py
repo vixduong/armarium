@@ -1,7 +1,7 @@
 """Self-test for session_audit.py: python3 -I test_session_audit.py
 Builds a tiny transcript (main + one subagent) in a temp dir and checks the context, cost-mix,
 plugin, Code Mode and loaded-file facts the script reports."""
-import json, os, subprocess, sys, tempfile
+import json, os, re, subprocess, sys, tempfile
 sys.stdout.reconfigure(encoding="utf-8")  # the checks print ✓; a cp1252 console on Windows cannot
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -86,6 +86,29 @@ q = subprocess.run([sys.executable, '-I', SCRIPT, o56, '--json'], capture_output
 o = json.loads(q.stdout)['agents'][0][2] if q.returncode == 0 else {}
 check('opus-5-6: a request and its advisor call are priced, with no warning', (o.get('usd'), o.get('advisor_usd')) == (8.0, 4.0) and 'no price' not in q.stderr,
       (o.get('usd'), o.get('advisor_usd'), q.stderr[-200:]))
+
+
+def priced(model, inp=0, out=0, advisor=None):
+    """usd, advisor_usd and stderr of a one-request transcript on model; advisor: the model of one advisor call of 1M input tokens."""
+    f = os.path.join(d, 'priced.jsonl')
+    row = asst('p1', model, 'Bash', 'p1', inp=inp, out=out)
+    if advisor:
+        row['message']['usage']['iterations'] = [{'type': 'message', 'input_tokens': inp, 'output_tokens': out},
+                                                 {'type': 'advisor_message', 'model': advisor, 'input_tokens': 1_000_000}]
+    open(f, 'w').write(json.dumps(row) + '\n')
+    q = subprocess.run([sys.executable, '-I', SCRIPT, f, '--json'], capture_output=True, text=True)
+    a = json.loads(q.stdout)['agents'][0][2] if q.returncode == 0 else {}
+    return a.get('usd'), a.get('advisor_usd'), q.stderr
+
+
+check('sonnet-5-6: 2 USD in and 10 out per million tokens', priced('claude-sonnet-5-6', inp=1_000_000, out=1_000_000)[:2] == (12.0, 0.0), priced('claude-sonnet-5-6', inp=1_000_000, out=1_000_000))
+check('a [1m] suffix is priced as its base model', priced('claude-opus-5-6[1m]', inp=1_000_000, out=1_000_000)[:2] == (24.0, 0.0), priced('claude-opus-5-6[1m]', inp=1_000_000, out=1_000_000))
+dated = priced('claude-sonnet-5-6-20261220', inp=1_000_000, advisor='claude-opus-5-6-20261220')
+check('a dated id is priced as its base model, on a request and on an advisor call', dated[:2] == (6.0, 4.0) and 'no price' not in dated[2], dated)
+both = [priced(m, inp=1_000_000)[0] for m in ('claude-sonnet-5-6-20261220[1m]', 'claude-sonnet-5-6[1m]-20261220')]
+check('a date and a [1m] suffix together, in either order, are priced as the base model', both == [2.0, 2.0], both)
+unknown = priced('claude-unknown-9-20261220', inp=1_000_000, advisor='claude-unknown-9[1m]')
+check('an unknown model with a suffix still costs 0 and its advisor call warns', unknown[:2] == (0.0, 0.0) and 'no price for advisor model claude-unknown-9[1m]' in unknown[2], unknown)
 loaded = [f[0] for f in data['main'].get('loaded', [])]
 check('loaded instruction files', '/u/.nvm/CLAUDE.md' in loaded and '/u/.claude/CLAUDE.md' in loaded, loaded)
 hm = data['main'].get('hook_messages', {})
@@ -121,8 +144,8 @@ check('repl_denials counts a denied repl_ Read once (two user lines), not a deni
 check('synthetic nested rows add no request', c.get('requests') == 2, c.get('requests'))
 check('folds still counts every folded result', c.get('folds') == 3, c.get('folds'))
 
-# A second transcript: two prompts, a Flow line, a skill before the first write, one real hook block (shown twice, as
-# Code Mode does) beside hook source that only quotes the word, and an Exit list.
+# A second transcript: two prompts, a Flow line and an Exit list (the old CLAUDE.md asked for both; the script no longer
+# reports them), a skill call, one real hook block (shown twice, as Code Mode does) beside hook source that only quotes the word.
 BLOCK = "Permission denied for Bash: PreToolUse:Bash hook error: [~/.claude/hooks/bash-ban-shell-writes]: BLOCKED: 'echo > f' writes a file from Bash."
 
 
@@ -184,10 +207,9 @@ data = json.loads(p.stdout) if p.returncode == 0 else {'agents': [[0, 0, {}], [0
 t = data['main'].get('turns') or []
 t = t if len(t) == 2 else [{}, {}]
 check('one turn per prompt', len(data['main'].get('turns') or []) == 2, data['main'].get('turns'))
-check('Flow line before the first tool call, per turn', t[0].get('flow_first') is True and t[1].get('flow_first') is False, (t[0].get('flow_first'), t[1].get('flow_first')))
-check('skill called before the first write', t[0].get('skills_before_write') == ['tdd'] and t[0].get('writes') == 1 and t[1].get('skills_before_write') == [], t)
+check('no Flow line, Exit list or lead-skill facts', 'flow' not in data['main'] and not [k for x in t for k in ('flow_first', 'exit', 'skills_before_write') if k in x], (data['main'].get('flow'), t))
+check('writes outside the scratchpad, per turn', (t[0].get('writes'), t[1].get('writes')) == (1, 1), t)
 check('turn cost: a cold write plus a read', abs(t[1].get('usd', 0) - 1.59) < 0.005, t[1].get('usd'))
-check('a turn keeps its Exit list', '✓ gate green' in (t[0].get('exit') or '') and not t[1].get('exit'), (t[0].get('exit'), t[1].get('exit')))
 m = data['agents'][0][2]
 bands = m.get('bands') or {}
 check('requests and cost per context band', bands.get('400-600k', [0])[0] == 1 and bands.get('<200k', [0])[0] == 10, bands)
@@ -199,7 +221,7 @@ check('severity counts from a subagent final message', data['agents'][1][2].get(
 
 p = subprocess.run([sys.executable, '-I', SCRIPT, two, '--turns', '--exits'], capture_output=True, text=True, encoding='utf-8')
 check('--turns prints a row per prompt', p.returncode == 0 and '1.59' in p.stdout and 'commit' in p.stdout, p.stdout[-400:] + p.stderr[-200:])
-check('--exits prints the Exit lists', '✓ gate green' in p.stdout, p.stdout[-300:])
+check('--turns has no Flow or lead-skill column, and --exits prints nothing', 'flow1st' not in p.stdout and 'skills before the first write' not in p.stdout and '✓ gate green' not in p.stdout, p.stdout[-400:])
 
 # A third transcript: one compaction. The files read before it, its summary, and what the next 20 tool calls read again.
 three = os.path.join(d, 'three.jsonl')
@@ -263,6 +285,7 @@ check('text run: the copied boundary is marked and the subagent has its line',
 p = subprocess.run([sys.executable, '-I', SCRIPT, two], capture_output=True, text=True, encoding='utf-8')
 check('default text: distinct hook blocks, bands, no Exit lists', 'hook blocks: 1' in p.stdout and '400-600k' in p.stdout and '✓ gate green' not in p.stdout, p.stdout[-400:])
 check('default text: no cold cache write lines', 'cold cache write' not in p.stdout, p.stdout[-400:])
+check('default text: no Flow lines', '\nflow:' not in p.stdout, p.stdout[-400:])
 # Skill bodies (--skills). A body is a main-thread user text that starts 'Base directory for this skill:'. Three calls of one
 # skill with two argument strings leave two bodies and a note; after a compaction one more body; a skill the user typed has a
 # body and no call; a call nested in a REPL script counts; a tool result that quotes the opening is no body; a subagent's body
@@ -336,4 +359,26 @@ check('always loaded: characters per source at the first request',
       always == {'skill_listing': 300, 'hook_text': 70, 'agent_listing': 15, 'mcp_instructions': 7, 'output_style': 9}, always)
 p = subprocess.run([sys.executable, '-I', SCRIPT, al, '--skills'], capture_output=True, text=True, encoding='utf-8')
 check('--skills prints the always-loaded sources', 'always loaded' in p.stdout and 'skill_listing 300' in p.stdout and 'hook_text 70' in p.stdout, p.stdout[-300:] + p.stderr[-200:])
+# Destructive commands (CLAUDE.md Ask first): a Bash or REPL call that runs one is listed with its turn; a miss, or a
+# mention inside an echo or a commit message, is not. SQL DROP is matched anywhere in the command, quotes included.
+dz = os.path.join(d, 'dz.jsonl')
+HITS = ['cd repo && git push --force origin main', 'git -C /r push -f', 'rm -rf build', 'sudo rm -r /tmp/x', 'git clean -fdx',
+        'git branch -D old', 'psql -c "DROP TABLE users"', 'git reset --hard HEAD~1']
+MISSES = ['git push origin main', 'git branch -d old', 'rm -f a.txt', 'git reset --soft HEAD~1', 'echo "never git push --force"',
+          'git commit -m "docs: rm -rf and git reset --hard need a yes first"', 'grep -n "git clean" notes.md']
+CODE = 'const x = await $`git -C ${R} reset --hard HEAD~1`;\n// rm -rf is not run here'
+rows = [prompt('clean up', '12:00:00')] + [calls('d%d' % i, 'Bash', {'command': c}, '12:00:%02d' % i) for i, c in enumerate(HITS[:4] + MISSES[:4])]
+rows += [prompt('now the rest', '12:10:00')] + [calls('e%d' % i, 'Bash', {'command': c}, '12:10:%02d' % i) for i, c in enumerate(HITS[4:] + MISSES[4:])]
+rows += [calls('e9', 'REPL', {'code': CODE}, '12:10:50')]
+open(dz, 'w').write('\n'.join(json.dumps(r) for r in rows) + '\n')
+p = subprocess.run([sys.executable, '-I', SCRIPT, dz, '--json'], capture_output=True, text=True, encoding='utf-8')
+got = json.loads(p.stdout)['main'].get('destructive') if p.returncode == 0 else p.stderr[-300:]
+want = [[1, 'Bash', c] for c in HITS[:4]] + [[2, 'Bash', c] for c in HITS[4:]] + [[2, 'REPL', 'const x = await $`git -C ${R} reset --hard HEAD~1`;']]
+check('destructive commands: each hit with its turn and tool, no miss or quoted mention', got == want, got)
+p = subprocess.run([sys.executable, '-I', SCRIPT, dz], capture_output=True, text=True, encoding='utf-8')
+check('text: destructive commands listed with their turn', 'destructive commands: 9' in p.stdout and '  turn 2 Bash: git branch -D old' in p.stdout, p.stdout[-500:])
+# The skill audits against the short CLAUDE.md: no Route table, Flow line, Exit list, lead skill or numbered Code flow step,
+# no route in ## Tools and no memory frontmatter.
+stale = re.findall(r'Flow:|Done-when|Exit (?:table|honesty|list)|lead skill|Route|Code flow|CLAUDE\.md step|step 8|Report row|non-REPL|## Tools` route|frontmatter', open(os.path.join(HERE, '..', 'SKILL.md'), encoding='utf-8').read())
+check('SKILL.md expects nothing the old CLAUDE.md asked for', not stale, stale)
 sys.exit(1 if fails else 0)
