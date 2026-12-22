@@ -4,7 +4,7 @@
     "+codemode"
   ],
   "defaultProvider": "pi-claude-cli",
-  "defaultModel": "claude-sonnet-5-5",
+  "defaultModel": "claude-sonnet-5-6",
   "defaultThinkingLevel": "high",
   "packages": [
     {
@@ -48,15 +48,15 @@
         ]
       },
       "worker": {
-        "model": "pi-claude-cli/claude-sonnet-5-5",
+        "model": "pi-claude-cli/claude-sonnet-5-6",
         "thinking": "high"
       },
       "reviewer": {
-        "model": "pi-claude-cli/claude-opus-5-5",
+        "model": "pi-claude-cli/claude-opus-5-6",
         "thinking": "high"
       },
       "oracle": {
-        "model": "pi-claude-cli/claude-fable-5-1",
+        "model": "pi-claude-cli/claude-fable-5-2",
         "thinking": "medium"
       }
     }
@@ -66,9 +66,9 @@
     "deepseek/deepseek-flash",
     "opencode/gpt-6-astra",
     "pi-claude-cli/claude-haiku-5-5",
-    "pi-claude-cli/claude-sonnet-5-5",
-    "pi-claude-cli/claude-opus-5-5",
-    "pi-claude-cli/claude-fable-5-1"
+    "pi-claude-cli/claude-sonnet-5-6",
+    "pi-claude-cli/claude-opus-5-6",
+    "pi-claude-cli/claude-fable-5-2"
   ],
   "contextMode": {
     "excludeTools": [
