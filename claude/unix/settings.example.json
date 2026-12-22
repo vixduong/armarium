@@ -4,7 +4,7 @@
     "ENABLE_TOOL_SEARCH": "true",
     "BASH_MAX_OUTPUT_LENGTH": "10000",
     "MAX_MCP_OUTPUT_TOKENS": "10000",
-    "PONYTAIL_DEFAULT_MODE": "lite",
+    "PONYTAIL_DEFAULT_MODE": "ultra",
     "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1"
   },
   "permissions": {
@@ -214,7 +214,7 @@
     "command": "bash ~/.claude/statusline-command.sh"
   },
   "enabledPlugins": {
-    "ponytail@ponytail": false,
+    "ponytail@ponytail": true,
     "humanizer@humanizer": true,
     "context-mode@context-mode": false,
     "hyperframes@hyperframes": false,
