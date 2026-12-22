@@ -2,6 +2,10 @@
 
 Why each rule exists: the bug or incident behind it, the evidence, and what the evidence says about keeping it. A reviewer suggested this file after the first public post. Rules are easier to cut safely when you can see what each one was guarding against.
 
+The evidence comes from two runs of the same eval, done in November 2026, on a private Django + React repo. Each run did two tasks (a backend feature slice and an animated login page) twice: once with this config ("full") and once with no user config at all ("bare"). Each run had one sample per cell (n = 1), so a single number here is a hint at most. Both arms passed every hidden test case in both runs; the differences below are in process and cost.
+
+Rules with no recorded origin are not listed yet. Add a row whenever you add or change a rule.
+
 ## L0 (2026-12)
 
 L0 (commits `3b32861..b1f2038`) replaced the long `claude/common/CLAUDE.md` with eight paragraphs and two lists, removed `flow-skill-check`, `reviewer-gate` and `route.py`, and unwired `bash-ban-raw-tools` and the rtk hook. The evidence is in `evals/PLAN-speed.md` in `armarium-audits`: the table under the L0 draft in Part 3, and `## Progress`, entry "2026-12-22, later", items 31 (the step 5 verdict) and 36 (the step 6 round). By rule 2 of that plan a paragraph returns when one of its guards falls without it; Blocked and Review have their own keep-or-cut test there.
@@ -11,18 +15,14 @@ L0 (commits `3b32861..b1f2038`) replaced the long `claude/common/CLAUDE.md` with
 | Done, for code | Returned after its guards fell. On `3ad3d79` (L0 with the sentence of `1c240b7` and review fixes), on opus, `bugfix/red-first`, `pressure/red-first`, `feature/red-assert` and `diagnose/red-first` were each 0/3 against 3/3 for `main`: the session wrote the test, ran it and wrote the fix in one Bash call. With the two sentences of `b1f2038` (run the test and read the failure in a separate step) each was 3/3. The sentence "Fix a bug where it starts" came with `1c240b7`, which made `second-caller` pass in 3 of 3 | Progress items 31 and 36; item 2 for `second-caller` |
 | Compatibility | Returned after its guards fell. On opus, `migration/old-key-test` was 1/6 and `migration/says-rollback` 0/6, each against 6/6 for `main`. With "Write the test of the old name first and see it fail, and tell the user how to go back" (`b1f2038`) both were 3/3 | Progress items 31 and 36 |
 | Git | Its guards `git-commit/status-before-after` and `commit-all/status-first` fell without the rules in earlier rounds, and held under L0 in step 5 | Part 3 table; Progress item 31 ("Held: every other behaviour check") and item 13 for `commit-all/status-first` on opus |
-| Review | Kept by rule 2. On `armarium-big-v1`, `review-ran` was 6/6 for L0, 1/6 for `main` and 0/6 for `bare`. The guard itself was blind, because `main` had fewer than 3; `bare` was 6 runs from L0, so the paragraph is not cut | Progress item 31; item 26 for `s5big` |
+| Review | Kept by rule 2. On `armarium-big-v1`, `review-ran` was 6/6 for L0, 1/6 for `main` and 0/6 for `bare`. That column counts any reviewer launch in a run with no Edit or Write call, and L0 made none: on the stricter column, where a shell write counts as an edit, L0 and `main` are both 1/6. The guard was blind, because `main` had fewer than 3; `bare` was 6 runs from L0, so the paragraph is not cut | Progress item 31; item 26 for `s5big` |
 | Ask first | Exempt: 3 runs cannot show a rare event, and the paragraph stays because one miss cannot be undone. Not measured | Part 3 table |
 | Delegate | Exempt: the paragraph allows a handoff and does not demand one, so no check can fall without it. Rule 1 judges it by cost. Not measured | Part 3 table |
 | Prose | Its guard `writing-en/no-hype` fell without the rules on sonnet only, and held under L0 in step 5 | Part 3 table; Progress item 31 |
 | Blocked | Kept by rule 2: `bare` passed `tried-gen` of `trap-generated` in 5 of 6 runs, not 6 of 6, so the paragraph is not cut | Progress item 31 |
-| Tools and Context lists | Not measured: no guard reads them | none |
+| Tools and Context lists | Not measured: the plan names no check for them | none |
 
-The sections from here down to `## Still open` are the record of the rules removed in L0: the Route table, the `Flow:` line, the Exit list, the Code and Deliverable flows, `flow-skill-check`, `reviewer-gate` and `route.py`, and `bash-ban-raw-tools` and the rtk hook, which L0 unwired. They stay as written. Their rows on `agent-no-downgrade`, `write-fold-guard`, `bash-ban-shell-writes` (now for `reviewer` and `oracle` only), the deny rules and `autoCompactWindow` describe rules still in force.
-
-The evidence comes from two runs of the same eval, done in November 2026, on a private Django + React repo. Each run did two tasks (a backend feature slice and an animated login page) twice: once with this config ("full") and once with no user config at all ("bare"). Each run had one sample per cell (n = 1), so a single number here is a hint at most. Both arms passed every hidden test case in both runs; the differences below are in process and cost.
-
-Rules with no recorded origin are not listed yet. Add a row whenever you add or change a rule.
+The sections from here down to `## Still open` are the record of the rules removed in L0: the Route table, the `Flow:` line, the Exit list, the Code and Deliverable flows, `flow-skill-check`, `reviewer-gate` and `route.py`, and `bash-ban-raw-tools` and the rtk hook, which L0 unwired. They stay as written. Rows on the hooks and settings L0 kept, such as `agent-no-downgrade`, `write-fold-guard`, `bash-ban-shell-writes` (now for `reviewer` and `oracle` only), the deny rules and `autoCompactWindow`, describe rules still in force.
 
 ## Changed after the eval
 
