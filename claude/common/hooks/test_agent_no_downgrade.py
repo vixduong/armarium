@@ -114,5 +114,9 @@ if run("Task", {"subagent_type": "reviewer", "model": "haiku"}) != 2: fails += 1
 for name, inp, path, want, text in EFFORT:
     rc, stderr = run("Agent", inp, path, err=True)
     if rc != want or text not in stderr: fails += 1; print("EFFORT %s: exit %s, want %s with %r: %s" % (name, rc, want, text, stderr.strip()[:160]))
-print("FAILS", fails, "of", len(BLOCK) + len(ALLOW) + 2 + len(EFFORT))
+# Windows starts the hook with python.exe directly, where stdin can decode as cp1252: the input is UTF-8 whatever the locale.
+raw = json.dumps({"tool_name": "Agent", "tool_input": {"subagent_type": "reviewer", "model": "haiku", "description": "xem lại lỗi ề"}}, ensure_ascii=False).encode("utf-8")
+p = subprocess.run([sys.executable, HOOK], input=raw, capture_output=True, env=dict(ENV, PYTHONIOENCODING="cp1252"))
+if p.returncode != 2: fails += 1; print("SHOULD BLOCK with a cp1252 stdin and UTF-8 input, got exit", p.returncode)
+print("FAILS", fails, "of", len(BLOCK) + len(ALLOW) + 3 + len(EFFORT))
 sys.exit(1 if fails else 0)

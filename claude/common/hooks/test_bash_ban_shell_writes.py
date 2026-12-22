@@ -265,7 +265,7 @@ def hook(data, proc=False):
         p = subprocess.run([sys.executable, HOOK], input=text, capture_output=True, text=True)
         return p.returncode, p.stderr
     err, stdin, ppid = io.StringIO(), sys.stdin, os.getppid
-    sys.stdin, os.getppid = io.StringIO(text), os.getpid  # the unlock file is keyed on the hook's parent: here this test
+    sys.stdin, os.getppid = io.TextIOWrapper(io.BytesIO(text.encode("utf-8")), encoding="utf-8"), os.getpid  # .buffer as a real stdin has; the unlock file is keyed on the hook's parent: here this test
     try:
         with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
             exec(CODE, {"__name__": "__main__", "__file__": HOOK})
@@ -422,6 +422,10 @@ for tool in ("Bash", "PowerShell"):
         rc = hook({"tool_name": tool, "tool_input": {"command": c}, "agent_type": "reviewer"})[0]  # as reviewer: anyone else exits before parsing
         faulthandler.cancel_dump_traceback_later()
         if rc not in (0, 2): fails += 1; print("HOOK ERROR (%s, exit %s) on:" % (tool, rc), repr(c[:120]))
+# Windows starts the hook with python.exe directly, where stdin can decode as cp1252: the input is UTF-8 whatever the locale.
+raw = json.dumps({"tool_name": "Bash", "tool_input": {"command": "echo ề > f.txt"}, "agent_type": "reviewer"}, ensure_ascii=False).encode("utf-8")
+p = subprocess.run([sys.executable, HOOK], input=raw, capture_output=True, env=dict(os.environ, PYTHONIOENCODING="cp1252"))
+if p.returncode != 2: fails += 1; print("SHOULD BLOCK with a cp1252 stdin and UTF-8 input, got exit", p.returncode)
 print("FAILS", fails, "of", len(BLOCK) + 2 * len(ALLOW) + len(VARIANTS) + len(RO_BLOCK) + len(RO_ALLOW) + 4 + len(PS_BLOCK) + len(PS_ALLOW) + 8 + 2 + 2 * len(FUZZ)
-      + len(RO_ALLOW_ROWS) + len(PS_RO_ALLOW_ROWS) + 1)
+      + len(RO_ALLOW_ROWS) + len(PS_RO_ALLOW_ROWS) + 2)
 sys.exit(1 if fails else 0)
