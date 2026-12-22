@@ -11,8 +11,8 @@ The files above call out to other projects. None of them are copied here.
 | `ponytail` plugin | `settings.example.json` | [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) |
 | `humanizer` plugin | `settings.example.json`, writing flow | [blader/humanizer](https://github.com/blader/humanizer) |
 | `context-mode` plugin | `settings.example.json`, tool rules | [mksglu/context-mode](https://github.com/mksglu/context-mode) |
-| `hyperframes` plugin | Video row in `CLAUDE.md` (off by default) | [heygen-com/hyperframes](https://github.com/heygen-com/hyperframes) |
-| `lemo-opuscar` plugin | Video row in `CLAUDE.md` (off by default) | [lemomo-ai/lemo-opuscar](https://github.com/lemomo-ai/lemo-opuscar) |
+| `hyperframes` plugin | `rules/video.md` (off by default) | [heygen-com/hyperframes](https://github.com/heygen-com/hyperframes) |
+| `lemo-opuscar` plugin | `rules/video.md` (off by default) | [lemomo-ai/lemo-opuscar](https://github.com/lemomo-ai/lemo-opuscar) |
 
 `codebase-memory-mcp` re-indexes git repos when they change. A folder with no git stays at its first index unless you run `index_repository` again or set `config set watch_non_git true`. Each linked git worktree becomes its own permanent index; `config set ignore_worktrees true` skips them.
 
@@ -20,7 +20,7 @@ The files above call out to other projects. None of them are copied here.
 
 The two video plugins are off in user settings. Their skill descriptions take about 1.4k tokens in every session (`claude plugin details <id>`), and only video work needs them. Turn them on in a video project with `claude plugin enable hyperframes@hyperframes --scope project` (or `lemo-opuscar@lemolab`). The command writes the project's `.claude/settings.json`, which overrides the user setting; `/reload-plugins` loads the skills into a session that is already open. `remotion-best-practices` is a plain skill, not a plugin, so user settings hide it with `skillOverrides`; a Remotion project turns it back on with `"skillOverrides": {"remotion-best-practices": "on"}` in its `.claude/settings.json`.
 
-Skills named in `CLAUDE.md`:
+Skills the pre-L0 `CLAUDE.md` named; L0's `CLAUDE.md` names none, and the rules, playbooks and skills in `claude/common/` still name some:
 
 | Skills | Source |
 |---|---|
@@ -30,4 +30,4 @@ Skills named in `CLAUDE.md`:
 | `security-review` | built into Claude Code |
 | `artifact-design`, `dataviz` | built into the Claude desktop app |
 | `retro` | source not recorded. `claude-md-audit` reads its category list (step 3), so you need your own copy or must edit that step. |
-| `review-animations` | [emilkowalski/skills](https://github.com/emilkowalski/skills). It ships with `disable-model-invocation: true`, and the `skill-model-invocable` hook removes that line so the animation review steps in `CLAUDE.md` and `rules/` can call it. |
+| `review-animations` | [emilkowalski/skills](https://github.com/emilkowalski/skills). It ships with `disable-model-invocation: true`, and the `skill-model-invocable` hook removes that line so the animation review steps in `rules/` and `playbooks/code-review.md` can call it. |

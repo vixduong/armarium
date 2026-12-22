@@ -6,8 +6,8 @@
 |---|---|
 | `statusline.py` | `statusline-command.sh` |
 | `hooks/bash-ban-raw-tools.py` | `hooks/bash-ban-raw-tools`; the matcher is `Bash\|PowerShell`, so it also bans `Get-Content`, `Select-String`, `findstr`. Not wired since L0 |
-| `hooks/run_cli_hook.py` | `hooks/run-cli-hook`, for the per-call `rtk hook claude`. Not wired since L0 |
-| `hooks/bash_gate.py` | the three Bash hooks of the unix settings in one process: runs `bash-ban-raw-tools.py` and `bash-ban-shell-writes` in-process on the same input, then `run_cli_hook.py rtk hook claude` if neither blocks. Each `python.exe` start counts against the hook timeout on a slow machine; on Linux the three start in parallel and are faster apart. Not wired since L0 |
+| `hooks/run_cli_hook.py` | `hooks/run-cli-hook`, for the per-call `rtk hook claude`. Not wired since L0, but `statusline.py` and `cbm_session_reminder.py` import its `resolve` |
+| `hooks/bash_gate.py` | the three Bash hooks the unix settings had before L0, in one process: runs `bash-ban-raw-tools.py` and `bash-ban-shell-writes` in-process on the same input, then `run_cli_hook.py rtk hook claude` if neither blocks. Each `python.exe` start counts against the hook timeout on a slow machine; on Linux the three start in parallel and are faster apart. Not wired since L0: the unix settings now wire one Bash hook, `bash-ban-shell-writes` |
 | `hooks/cbm_session_reminder.py` | `hooks/cbm-session-reminder`; a stale cache is replayed at once and refreshed in the background |
 | `hooks/memory_repo_symlink.py` | `hooks/memory-repo-symlink` (a junction, so no admin rights are needed) |
 

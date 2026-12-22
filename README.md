@@ -6,12 +6,12 @@ My Claude Code setup in one repo: a global `CLAUDE.md`, `settings.json`, hooks, 
 
 ## What the rules do
 
-`CLAUDE.md` sorts every task into a flow before any work starts.
+`CLAUDE.md` is eight short paragraphs and two lists.
 
-- A Route table maps each kind of task (code, UI, scene, report, writing, research, video, settings) to a flow, a lead skill and a list of "done when" items.
-- Code work follows eight ordered steps: intake, clarify, explore and ripple, plan, delegate, TDD, verify, review.
-- Every final reply lists the "done when" items, each marked with its evidence or the reason it failed.
-- A separate section covers when to use subagents, how to prompt them, and how to check what they report.
+- **Done, for code**: the gate is green after the last edit, a new behaviour or a fix has a test seen failing in its own step first, a bug is fixed where it starts, and docs and callers follow the change.
+- **Compatibility**: a renamed key or name keeps working, its test is written first, and the user is told how to go back.
+- **Git**, **Review**, **Ask first**, **Delegate**, **Prose** and **Blocked**: `git status` around a commit, one `reviewer` pass on a big or risky diff, a question before anything that cannot be undone, when to hand work to an agent, plain prose, and a stop on a missing key, tool or service.
+- **Tools** and **Context** say where search, the code graph, agents and the UI, scene and video gates are, and which file overrides which.
 
 Hooks enforce the rules a model tends to skip. `agent-no-downgrade`, `write-fold-guard` and `bash-ban-shell-writes` (for `reviewer` and `oracle` only) block a tool call, and six more run at session start. `flow-skill-check` and `reviewer-gate` were removed in L0; `bash-ban-raw-tools`, and `run-cli-hook`, which ran `rtk` on each Bash call, are not wired since L0. [docs/hooks.md](docs/hooks.md) says what each one does, and [docs/rule-origins.md](docs/rule-origins.md) records the incident behind each rule.
 
@@ -69,7 +69,7 @@ Before you commit here, run `git config core.hooksPath .githooks` once, so `bin/
 
 ## Feedback
 
-Issues and pull requests are welcome. I most want opinions on three things: the Route table and its "done when" column, the review rules in step 8 of the code flow, and the model and effort tiers in `agent-tuning.md`.
+Issues and pull requests are welcome. I most want opinions on three things: whether each paragraph of `CLAUDE.md` earns its place, the size and risk line of the Review paragraph, and the model and effort tiers in `agent-tuning.md`.
 
 ## License
 

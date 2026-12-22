@@ -1,5 +1,5 @@
 # Code flow step 8: review
-Read at step 8, once step 7 is green. A Small diff skips the step. This file is for Claude Code: pi keeps the step in its AGENTS.md.
+Read at step 8, once step 7 is green. A Small diff skips the step. This file is for Claude Code: pi's AGENTS.md keeps only its Review paragraph since L0.
 
 After 7 is green; each range reviewed once (a review `/implement` already ran counts; `/implement`'s closing `code-review` covers only commits no earlier review covered).
 - Diff not Small → `reviewer` ← changed files + acceptance criteria (a plan or acceptance file another agent wrote counts as criteria). A spec or ticket a person wrote → `code-review` instead. Last open ticket of a spec → `code-review` on the whole spec range.
