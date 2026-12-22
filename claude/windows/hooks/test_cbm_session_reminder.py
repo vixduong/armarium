@@ -11,6 +11,9 @@ OLD = json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "addit
 NODAEMON = json.dumps({"systemMessage": "codebase-memory-mcp: no CBM daemon is running, so graph augmentation is currently skipped."})
 CWD = "C:/repo/x"
 NT = os.name == "nt"
+# The long waits: as the hook has them in CI (a 9 s stub against the 7 s start limit; LOCK_SECONDS 8), short locally (a 3 s stub against
+# CBM_HOOK_TIMEOUT=1; LOCK_SECONDS 6).
+HANG, LOCK, START = (9, 8, None) if os.environ.get("CI") else (3, 6, "1")
 fails = 0
 
 
@@ -23,6 +26,7 @@ def check(name, ok, detail=""):
 class Home:
     def __init__(self):
         self.home = tempfile.mkdtemp()
+        self.limit = None  # CBM_HOOK_TIMEOUT for this home's starts
         self.bindir = os.path.join(self.home, "stub")
         self.cache = os.path.join(self.home, ".cache", "codebase-memory-mcp")
         os.makedirs(self.bindir)
@@ -33,9 +37,10 @@ class Home:
         with open(os.path.join(self.bindir, "stub.py"), "w") as f:
             f.write("import sys, time, os\nd = os.path.dirname(os.path.abspath(__file__))\nsys.stdin.buffer.read()\n"
                     "open(os.path.join(d, 'calls.log'), 'a').write('x\\n')\n"
+                    "n = len(open(os.path.join(d, 'calls.log')).read().split())\n"  # each call has its own marker: a later refresh's call must not read as the first one finishing
                     "time.sleep(float(open(os.path.join(d, 'sleep.txt')).read()))\n"
                     "sys.stdout.buffer.write(open(os.path.join(d, 'out.txt'), 'rb').read())\n"
-                    "open(os.path.join(d, 'done'), 'w').write('1')\n")
+                    "open(os.path.join(d, 'done-%d' % n), 'w').write('1')\n")
         py, st = sys.executable, os.path.join(self.bindir, "stub.py")
         with open(self.stub, "w") as f:
             f.write('@"%s" "%s" %%*\n' % (py, st) if NT else '#!/bin/sh\nexec "%s" "%s" "$@"\n' % (py, st))
@@ -54,8 +59,8 @@ class Home:
         p = os.path.join(self.bindir, "calls.log")
         return len(open(p).read().split()) if os.path.exists(p) else 0
 
-    def done(self):
-        return os.path.exists(os.path.join(self.bindir, "done"))
+    def done(self):  # the first call of the stub has run to its end
+        return os.path.exists(os.path.join(self.bindir, "done-1"))
 
     def cache_file(self, cwd=CWD):
         return os.path.join(self.cache, "hook-cache", hashlib.sha1(os.path.normcase(cwd).encode("utf-8")).hexdigest()[:16] + ".json")
@@ -84,6 +89,8 @@ class Home:
         e.update({"USERPROFILE": self.home, "HOME": self.home, "PATH": ""})
         if with_bin:
             e["CCT_CODEBASE_MEMORY_MCP_BIN"] = self.stub
+        if self.limit:
+            e["CBM_HOOK_TIMEOUT"] = self.limit
         return e
 
     def start(self, with_bin=True):  # cwd = the fake home, as a hook runs in the user's project
@@ -193,14 +200,15 @@ if NT:
 # a hung hook-augment is cut off before the hook's own 10 s limit: nothing printed, nothing cached
 # and hands off to a background refresh (55 s budget), so a slow-but-working binary still warms the cache
 h = Home()
-h.sleep(9)
+h.limit = START
+h.sleep(HANG)
 if NT:  # a taskkill.exe in the project dir must not run: the real one comes from System32
     shutil.copy(sys.executable, os.path.join(h.home, "taskkill.exe"))
 t0 = time.monotonic()  # elapsed time on a clock that stops while the machine sleeps
 rc, out = h.run()
 took = time.monotonic() - t0
 check("hung binary: returns in time, silent", rc == 0 and out == "" and took < 10 and h.cached() is None, (rc, out, round(took, 1)))
-time.sleep(max(0, t0 + 10.5 - time.monotonic()))  # the cut-off stub would have finished at about 9 s; the refresh runs until about 17 s
+time.sleep(max(0, t0 + HANG + 1.5 - time.monotonic()))  # the cut-off stub would have finished at about HANG s; the refresh runs until about 17 s (CI)
 check("hung binary: the whole process tree is stopped (a .cmd shim's child too)", not h.done())
 check("hung binary: background refresh warms the cache", wait_for(lambda: h.cached() == GRAPH, 20), h.cached())
 
@@ -210,11 +218,11 @@ sys.dont_write_bytecode = True  # no __pycache__ beside the hooks
 import cbm_session_reminder as hook_mod  # noqa: E402
 h = Home()
 h.seed(OLD, cache_age=500, db_age=10)
-h.sleep(6)
+h.sleep(LOCK - 2)
 open(h.cache_file() + ".lock", "w").close()
 saved = {k: os.environ.get(k) for k in ("USERPROFILE", "HOME")}
 os.environ.update(USERPROFILE=h.home, HOME=h.home)
-hook_mod.LOCK_SECONDS = 8
+hook_mod.LOCK_SECONDS = LOCK
 t0 = time.monotonic()
 try:
     hook_mod.refresh(h.stub, json.dumps({"cwd": CWD}).encode())
@@ -223,7 +231,7 @@ finally:
         if v is None: os.environ.pop(k, None)
         else: os.environ[k] = v
 took = time.monotonic() - t0
-check("refresh: cut off at LOCK_SECONDS - 5, cache kept, lock cleared", took < 5 and h.cached() == OLD and not os.path.exists(h.cache_file() + ".lock"), round(took, 1))
+check("refresh: cut off at LOCK_SECONDS - 5, cache kept, lock cleared", took < LOCK - 3 and h.cached() == OLD and not os.path.exists(h.cache_file() + ".lock"), round(took, 1))
 
 # importing run_cli_hook leaves no __pycache__ beside the hook (install.ps1 would copy it)
 d = tempfile.mkdtemp()

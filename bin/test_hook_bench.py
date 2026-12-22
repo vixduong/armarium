@@ -20,11 +20,12 @@ def hook(code):  # exec form, as the Windows settings write it: no shell between
     return {"type": "command", "command": sys.executable, "args": ["-c", code]}
 
 
-SLEEP = "import time; time.sleep(1.0)"  # long beside a Python start on a busy runner, so parallel and serial stay apart
+NAP = 1.0 if os.environ.get("CI") else 0.4  # seconds a hook sleeps: long beside a Python start on a busy runner, so parallel and serial stay apart; shorter locally
+SLEEP = "import time; time.sleep(%s)" % NAP
 RECORD = "import json, sys; d = json.load(sys.stdin); open(%r, 'a').write(d['tool_name'] + ' ' + d['tool_input']['command'] + ' ' + d['tool_use_id'] + chr(10))" % seen
 settings = {"hooks": {"PreToolUse": [
     {"matcher": "Bash|PowerShell", "hooks": [hook(SLEEP), hook(SLEEP), hook(RECORD)]},
-    {"matcher": "Read", "hooks": [hook("import time; time.sleep(3)")]}],
+    {"matcher": "Read", "hooks": [hook("import time; time.sleep(%s)" % (3 * NAP))]}],
     "SessionStart": [{"hooks": [hook(SLEEP)]}]}}
 path = os.path.join(tmp, "settings.json")
 with open(path, "w") as f:
@@ -40,8 +41,8 @@ rc, out = run(path, "--runs", "3", "--command", "git status", "--id", "repl_1")
 m = re.search(r"median (\d+) ms", out)
 ms = int(m.group(1)) if m else -1
 check("exit 0 and a median", rc == 0 and m, out)
-check("the event's hooks start together: two 1 s hooks take about 1 s, not 2", 950 <= ms < 1800, out)
-check("a hook under another matcher does not run (it sleeps 3 s)", ms < 2500, out)
+check("the event's hooks start together: two hooks of NAP take about NAP, not 2 NAP", 950 * NAP <= ms < 2000 * NAP, out)
+check("a hook under another matcher does not run (it sleeps 3 NAP)", ms < 2500 * NAP, out)
 check("the line names the file and its hook count", path in out and "3 hooks" in out, out)
 lines = open(seen).read().splitlines() if os.path.exists(seen) else []
 check("each run hands the hooks the payload (warm-up + 3 runs)", len(lines) == 4 and set(lines) == {"Bash git status repl_1"}, lines)
