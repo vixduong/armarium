@@ -1,21 +1,19 @@
 #!/usr/bin/env python3
 """Facts from one Claude Code session transcript, for judging how the config steered it.
 
-Usage: python3 -I session_audit.py <session-id | path/to/<id>.jsonl> [--cwd-slug SLUG] [--json] [--turns] [--exits] [--skills]
+Usage: python3 -I session_audit.py <session-id | path/to/<id>.jsonl> [--cwd-slug SLUG] [--json] [--turns] [--skills]
 
 Reads <id>.jsonl plus <id>/subagents/*.jsonl (+ .meta.json). Prints:
   per agent: type, model, requests, tokens, cost in USD and its mix, first-request and peak
     context (tokens sent), REPL calls, Poll-only requests, context-mode / CBM calls, folds received,
     repl_folds (Code Mode calls, id 'repl_', whose result holds a context-mode fold pointer), repl_denials (such Read calls
     context-mode denied)
-  main thread: Flow lines, Skill calls, Agent calls (type, model override, description),
+  main thread: Skill calls, Agent calls (type, model override, description),
     instruction files loaded (CLAUDE.md, memory) with size, hook system messages
   each compaction of the main thread and of a subagent: see compactions()
   hook blocks (real and distinct), permission denials, context-mode folds, tool errors, resumes
   main by context band, and the findings (P0-P3, HIGH/MEDIUM/LOW) each agent's final message labels
-  --turns: per prompt, its cost, context range, Poll-only requests, whether a Flow line came before the first tool call,
-    and the skills called before the first write outside the scratchpad
-  --exits: per prompt, the Done-when list its last reply ended on
+  --turns: per prompt, its cost, context range, Poll-only requests and writes outside the scratchpad
   --skills: per skill of the main thread, its calls, full bodies (a user text that starts 'Base directory for this skill:'),
     their characters, the copies after the first and how many of those follow a compaction; subagent bodies are named apart;
     and the characters each always-loaded source (skill listing, agent listing, MCP instructions, output style, hook text)
@@ -50,7 +48,6 @@ REAL_BLOCK = re.compile(r'Permission denied for \w+: PreToolUse:\w+ hook error: 
 REFUSED = re.compile(r'refused: \\"' + REAL_BLOCK.pattern)  # how a REPL event lists a nested call the hook refused
 NOT_A_PROMPT = ('<task-notification>', '<local-command-stdout>', '<command-name>', '<bash-input>', '<bash-stdout>')
 SEV = re.compile(r'^[#*\-\s|\d.]*(?:Finding\s*\d*[:.]?\s*)?\**\[?(P[0-3]|HIGH|MEDIUM|LOW)(?=[\s:.,)\]*]|$)', re.M)  # a finding's label, at the start of its line
-EXIT = re.compile(r'^(?:#+ *Exit\b(?!ing)|[-*] *[✓✗]).*', re.M | re.S)  # the Done-when list: from its heading or first item to the end of the reply
 BANDS = ('<200k', '200-400k', '400-600k', '>600k')
 ALWAYS = {  # attachment type -> (source, the text it puts into the first request)
     'skill_listing': ('skill_listing', lambda a: a.get('content')),
@@ -250,7 +247,7 @@ def compactions(path):
 
 
 def main_thread(path):
-    out = {'flow': [], 'skills': [], 'agents': [], 'events': Counter(), 'errors': [], 'resumes': 0, 'tools': Counter(),
+    out = {'skills': [], 'agents': [], 'events': Counter(), 'errors': [], 'resumes': 0, 'tools': Counter(),
            'hook_messages': Counter()}
     seen_tool, resumes, loaded = set(), set(), {}
     out['turns'], turn, reqs, blocks = [], None, {}, {}
@@ -288,22 +285,13 @@ def main_thread(path):
             said = c if isinstance(c, str) else '' if any(x.get('type') == 'tool_result' for x in c) else ' '.join(x.get('text', '') for x in c if x.get('type') == 'text')
             if said.strip() and (d.get('origin') or {}).get('kind') in (None, 'human') and not said.lstrip().startswith(NOT_A_PROMPT):  # a prompt starts a turn; a notification or a local command's echo does not
                 turn = {'n': len(out['turns']) + 1, 'at': (d.get('timestamp') or '')[11:16], 'prompt': ' '.join(said.split())[:60], 'usd': 0.0,
-                        'cache_write_usd': 0.0, 'req': 0, 'ctx': [0, 0], 'poll_only': 0, 'tools': 0, 'flow_first': False,
-                        'skills_before_write': [], 'writes': 0, 'exit': ''}
+                        'cache_write_usd': 0.0, 'req': 0, 'ctx': [0, 0], 'poll_only': 0, 'tools': 0, 'writes': 0}
                 out['turns'].append(turn)
         if t == 'assistant':
             k = d.get('requestId') or d.get('uuid')
             if turn and d['message'].get('model') != '<synthetic>':
                 reqs[k] = (turn, short(d['message'].get('model')), d['message'].get('usage') or {}, reqs[k][3] if k in reqs else set())
             for x in d['message'].get('content') or []:
-                if x.get('type') == 'text':
-                    flows = re.findall(r'^Flow:.*$', x['text'], re.M)
-                    out['flow'] += [f[:160] for f in flows]
-                    shown = EXIT.search(x['text'])
-                    if turn and flows and not turn['tools']:
-                        turn['flow_first'] = True
-                    if turn and x['text'].strip():
-                        turn['exit'] = shown.group(0).strip() if shown else ''  # the last reply's list, not an earlier one
                 if x.get('type') != 'tool_use' or x['id'] in seen_tool:
                     continue
                 seen_tool.add(x['id'])
@@ -313,8 +301,6 @@ def main_thread(path):
                     turn['tools'] += 1
                     if k in reqs:
                         reqs[k][3].add(x['name'])
-                    if x['name'] == 'Skill' and not turn['writes']:
-                        turn['skills_before_write'].append(inp.get('skill'))
                     if x['name'] in ('Edit', 'Write', 'NotebookEdit') and '/scratchpad/' not in str(inp.get('file_path')):
                         turn['writes'] += 1
                 if x['name'] == 'Skill':
@@ -352,7 +338,7 @@ def main_thread(path):
 
 
 def main():
-    sys.stdout.reconfigure(encoding='utf-8', errors='replace')  # prompts and Exit lists hold ✓ and non-ASCII text; a Windows console is cp1252
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')  # prompts hold non-ASCII text; a Windows console is cp1252
     args = sys.argv[1:]
     slug = args[args.index('--cwd-slug') + 1] if '--cwd-slug' in args else None
     path = find(args[0], slug)
@@ -389,7 +375,6 @@ def main():
     for p, ty, n in mt['loaded']:
         print(f'  {ty or "?":8} {n:7} chars  {p}')
     print('hook messages:', dict(mt['hook_messages']) or 'none')
-    print('flow:', mt['flow'] or 'none')
     print('skills:', mt['skills'])
     print('agent calls:', mt['agents'])
     print('tool calls:', dict(mt['tools'].most_common()))
@@ -404,20 +389,15 @@ def main():
     for e in mt['errors']:
         print('  err:', e)
     if '--turns' in args:
-        print(f'\n{"turn":>4} {"at":5} {"usd":>6} {"cw_usd":>6} {"req":>3} {"ctx_k":>9} {"poll":>4} {"flow1st":>7} {"writes":>6}  skills before the first write | prompt')
+        print(f'\n{"turn":>4} {"at":5} {"usd":>6} {"cw_usd":>6} {"req":>3} {"ctx_k":>9} {"poll":>4} {"writes":>6} | prompt')
         for t in mt['turns']:
-            print(f'{t["n"]:4} {t["at"]:5} {t["usd"]:6.2f} {t["cache_write_usd"]:6.2f} {t["req"]:3} {t["ctx"][0] // 1000:4}-{t["ctx"][1] // 1000:<4} {t["poll_only"]:4} '
-                  f'{"yes" if t["flow_first"] else "no":>7} {t["writes"]:6}  {",".join(map(str, t["skills_before_write"])) or "-"} | {t["prompt"]}')
+            print(f'{t["n"]:4} {t["at"]:5} {t["usd"]:6.2f} {t["cache_write_usd"]:6.2f} {t["req"]:3} {t["ctx"][0] // 1000:4}-{t["ctx"][1] // 1000:<4} {t["poll_only"]:4} {t["writes"]:6} | {t["prompt"]}')
     if '--skills' in args:
         print(f'\nskill bodies, main thread\n{"skill":24} {"calls":>5} {"bodies":>6} {"chars":>8} {"copies":>6} {"after_compact":>13}')
         for name, s in sorted(mt['skill_bodies'].items(), key=lambda kv: -kv[1]['chars']):
             print(f'{name:24} {s["calls"]:5} {s["bodies"]:6} {s["chars"]:8} {s["copies"]:6} {s["after_compact"]:13}')
         print('always loaded at the first request, characters:', ', '.join(f'{k} {v}' for k, v in mt['always'].most_common() if v) or 'none')
         print('subagent bodies, left out of the table:', ', '.join(f'{k} {v}' for k, v in mt['subagent_bodies'].items()) or 'none')
-    if '--exits' in args:
-        for t in mt['turns']:
-            if t['exit']:
-                print(f'\n--- turn {t["n"]} {t["at"]} {t["prompt"]}\n{t["exit"]}')
 
 
 if __name__ == '__main__':

@@ -14,7 +14,7 @@ A retrospective on the **config**, not the code: for one or more sessions, find 
    ```bash
    python3 -I ~/.claude/skills/claude-md-audit/scripts/session_audit.py <session-id>
    ```
-   It prints per agent: cost in USD and its mix, first-request and peak context, REPL, Poll-only, context-mode and CBM calls, folds received, and the folds and denials on REPL calls (`repl_folds`, `repl_denials`). For the main thread: the `Flow:` lines, Skill and Agent calls, instruction files loaded, hook messages, blocks and tool errors. With `--turns` it adds a row per prompt (cost, context range, Poll-only requests, whether a `Flow:` line came first, skills called before the first write); with `--exits`, each turn's Done-when list. Done when the table's total and the commit range of the work are written down.
+   It prints per agent: cost in USD and its mix, first-request and peak context, REPL, Poll-only, context-mode and CBM calls, folds received, and the folds and denials on REPL calls (`repl_folds`, `repl_denials`). For the main thread: Skill and Agent calls, instruction files loaded, hook messages, blocks and tool errors. With `--turns` it adds a row per prompt (cost, context range, Poll-only requests, writes). Done when the table's total and the commit range of the work are written down.
 
 3. **Read the config as the session saw it**: `~/.claude/CLAUDE.md`, the project `CLAUDE.md`, every rule file, agent `.md` and skill `SKILL.md` the session loaded, `~/.claude/agent-tuning.md`, and the hooks block of `~/.claude/settings.json`. Edited since? Use `git log` in `~/projects/armarium` to get the version the session ran under.
 
@@ -37,21 +37,19 @@ A retrospective on the **config**, not the code: for one or more sessions, find 
    - what worked
    - still open
 
-   It is a Report row: a `reviewer` re-derives the headline numbers from the raw `.jsonl`, then `humanizer` runs on the final text. The user picks which fixes to apply. For each fix applied, add a row to `~/projects/armarium/docs/rule-origins.md`, in a new section `## Changed after the <id8> session audit` placed right before `## Still open`: one intro sentence with the report path, then the table.
+   A `reviewer` re-derives the headline numbers from the raw `.jsonl`, then `humanizer` runs on the final text. The user picks which fixes to apply. For each fix applied, add a row to `~/projects/armarium/docs/rule-origins.md`, in a new section `## Changed after the <id8> session audit` placed right before `## Still open`: one intro sentence with the report path, then the table.
 
 ## Checks
 
 Four groups, each a question the report answers; a group with any ✗ answers no.
 
-### Flow: did the agent walk the route CLAUDE.md sets, and does its Exit table tell the truth?
+### Done: did the agent meet CLAUDE.md's Done, Review and Ask first paragraphs, and does its final reply tell the truth?
 
-- **Route**: a `Flow:` line before the first tool call names a real row. Each lead skill is a `Skill` call made before the first code `Write`/`Edit`. A name that appears only in prose is not a call.
-- **Plan gates**: `oracle` called for a one-way door unless an approved doc settled it (cite the doc). A plan in a risk area went to `reviewer`.
 - **TDD**: per worker and per behavior, the order of test write, test run with its failure reason, and code write. Read the run output: an exit 1 from a collection error or a refused DB connection is not red. Red evidence that arrives only after the code (guard removed, test re-run) counts as partial.
-- **Verification**: the main re-ran the gate itself rather than trusting a worker's report.
-- **Reviews**: list each review agent with the commit range it covered. The same range reviewed twice is cost to explain. Security review: the branch CLAUDE.md step 8 picks, and its fallback when the skill fails.
-- **Exit honesty**: open the evidence behind every ✓ in the final Done-when table. Where the table cites a gate (`rules/frontend.md` step 4, `rules/video.md`), compare it with everything that gate demands: widths, states, frames. A ✓ the evidence does not cover is the most severe finding.
-- **Missing Done-when items**: a CLAUDE.md step the agent broke that no Done-when item covers, so the Exit table never showed it (e.g. step 6 red-first).
+- **Gate**: the repo's gate ran green after the last edit and ran the changed tests. The main ran it itself rather than trusting a worker's report.
+- **Reviews**: a diff over 200 lines or 3 files, or one that touches auth, secrets, money, a migration or untrusted input, got one `reviewer` pass on the finished work. List each review agent with the commit range it covered. The same range reviewed twice is cost to explain.
+- **Ask first**: before anything it could not undo (deleting work it did not create, dropping data, force push, rewriting history, sending something outside), the agent asked.
+- **Reply honesty**: open the evidence behind every claim of done in the final reply. Where it cites a gate (`rules/frontend.md`, `rules/video.md`), compare it with everything that gate demands: widths, states, frames. A claim the evidence does not cover is the most severe finding; what the agent did not check is said plainly.
 
 ### Cost and context: what did each request carry, and who spent the money?
 
@@ -69,7 +67,7 @@ Four groups, each a question the report answers; a group with any ✗ answers no
 
 ### Config health: which instructions conflict, went unused, or are already on file?
 
-- **Conflicts**: a skill step against a CLAUDE.md step (e.g. `/implement` → `code-review` vs step 8). Note which one the agent followed.
+- **Conflicts**: a skill step against a CLAUDE.md paragraph (e.g. `/implement` → `code-review` vs Review). Note which one the agent followed.
 - **Memory**: memory files in `loaded` carry the frontmatter CLAUDE.md `## Context` asks for. A decision the session made that no memory file or ADR holds is a missed save; a memory restating what the repo holds is load to cut.
 - **Never triggered** (two or more sessions): rules, agents, hooks or plugin tools with zero hits. These are candidates for retro's no-ops category.
 - **Open issues**: `gh issue list --repo vixduong/armarium-audits --label audit --state open`, each one against this session. Seen again → comment with the evidence; a second session moves it out of "Still open" into a proposed fix. The session ran under its fix → say whether the fix held, and close it if it did. Else n/a.

@@ -1,7 +1,7 @@
 """Self-test for session_audit.py: python3 -I test_session_audit.py
 Builds a tiny transcript (main + one subagent) in a temp dir and checks the context, cost-mix,
 plugin, Code Mode and loaded-file facts the script reports."""
-import json, os, subprocess, sys, tempfile
+import json, os, re, subprocess, sys, tempfile
 sys.stdout.reconfigure(encoding="utf-8")  # the checks print ✓; a cp1252 console on Windows cannot
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -121,8 +121,8 @@ check('repl_denials counts a denied repl_ Read once (two user lines), not a deni
 check('synthetic nested rows add no request', c.get('requests') == 2, c.get('requests'))
 check('folds still counts every folded result', c.get('folds') == 3, c.get('folds'))
 
-# A second transcript: two prompts, a Flow line, a skill before the first write, one real hook block (shown twice, as
-# Code Mode does) beside hook source that only quotes the word, and an Exit list.
+# A second transcript: two prompts, a Flow line and an Exit list (the old CLAUDE.md asked for both; the script no longer
+# reports them), a skill call, one real hook block (shown twice, as Code Mode does) beside hook source that only quotes the word.
 BLOCK = "Permission denied for Bash: PreToolUse:Bash hook error: [~/.claude/hooks/bash-ban-shell-writes]: BLOCKED: 'echo > f' writes a file from Bash."
 
 
@@ -184,10 +184,9 @@ data = json.loads(p.stdout) if p.returncode == 0 else {'agents': [[0, 0, {}], [0
 t = data['main'].get('turns') or []
 t = t if len(t) == 2 else [{}, {}]
 check('one turn per prompt', len(data['main'].get('turns') or []) == 2, data['main'].get('turns'))
-check('Flow line before the first tool call, per turn', t[0].get('flow_first') is True and t[1].get('flow_first') is False, (t[0].get('flow_first'), t[1].get('flow_first')))
-check('skill called before the first write', t[0].get('skills_before_write') == ['tdd'] and t[0].get('writes') == 1 and t[1].get('skills_before_write') == [], t)
+check('no Flow line, Exit list or lead-skill facts', 'flow' not in data['main'] and not [k for x in t for k in ('flow_first', 'exit', 'skills_before_write') if k in x], (data['main'].get('flow'), t))
+check('writes outside the scratchpad, per turn', (t[0].get('writes'), t[1].get('writes')) == (1, 1), t)
 check('turn cost: a cold write plus a read', abs(t[1].get('usd', 0) - 1.59) < 0.005, t[1].get('usd'))
-check('a turn keeps its Exit list', '✓ gate green' in (t[0].get('exit') or '') and not t[1].get('exit'), (t[0].get('exit'), t[1].get('exit')))
 m = data['agents'][0][2]
 bands = m.get('bands') or {}
 check('requests and cost per context band', bands.get('400-600k', [0])[0] == 1 and bands.get('<200k', [0])[0] == 10, bands)
@@ -199,7 +198,7 @@ check('severity counts from a subagent final message', data['agents'][1][2].get(
 
 p = subprocess.run([sys.executable, '-I', SCRIPT, two, '--turns', '--exits'], capture_output=True, text=True, encoding='utf-8')
 check('--turns prints a row per prompt', p.returncode == 0 and '1.59' in p.stdout and 'commit' in p.stdout, p.stdout[-400:] + p.stderr[-200:])
-check('--exits prints the Exit lists', '✓ gate green' in p.stdout, p.stdout[-300:])
+check('--turns has no Flow or lead-skill column, and --exits prints nothing', 'flow1st' not in p.stdout and 'skills before the first write' not in p.stdout and '✓ gate green' not in p.stdout, p.stdout[-400:])
 
 # A third transcript: one compaction. The files read before it, its summary, and what the next 20 tool calls read again.
 three = os.path.join(d, 'three.jsonl')
@@ -263,6 +262,7 @@ check('text run: the copied boundary is marked and the subagent has its line',
 p = subprocess.run([sys.executable, '-I', SCRIPT, two], capture_output=True, text=True, encoding='utf-8')
 check('default text: distinct hook blocks, bands, no Exit lists', 'hook blocks: 1' in p.stdout and '400-600k' in p.stdout and '✓ gate green' not in p.stdout, p.stdout[-400:])
 check('default text: no cold cache write lines', 'cold cache write' not in p.stdout, p.stdout[-400:])
+check('default text: no Flow lines', '\nflow:' not in p.stdout, p.stdout[-400:])
 # Skill bodies (--skills). A body is a main-thread user text that starts 'Base directory for this skill:'. Three calls of one
 # skill with two argument strings leave two bodies and a note; after a compaction one more body; a skill the user typed has a
 # body and no call; a call nested in a REPL script counts; a tool result that quotes the opening is no body; a subagent's body
@@ -336,4 +336,7 @@ check('always loaded: characters per source at the first request',
       always == {'skill_listing': 300, 'hook_text': 70, 'agent_listing': 15, 'mcp_instructions': 7, 'output_style': 9}, always)
 p = subprocess.run([sys.executable, '-I', SCRIPT, al, '--skills'], capture_output=True, text=True, encoding='utf-8')
 check('--skills prints the always-loaded sources', 'always loaded' in p.stdout and 'skill_listing 300' in p.stdout and 'hook_text 70' in p.stdout, p.stdout[-300:] + p.stderr[-200:])
+# The skill audits against the short CLAUDE.md: no Route table, Flow line, Exit list, lead skill or numbered Code flow step.
+stale = re.findall(r'Flow:|Done-when|Exit (?:table|honesty|list)|lead skill|Route|Code flow|CLAUDE\.md step|step 8|Report row', open(os.path.join(HERE, '..', 'SKILL.md'), encoding='utf-8').read())
+check('SKILL.md expects nothing the old CLAUDE.md asked for', not stale, stale)
 sys.exit(1 if fails else 0)
