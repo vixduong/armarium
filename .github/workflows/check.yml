@@ -31,10 +31,15 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./claude/windows/install.ps1 -Apply
-      # A patch that silently did nothing leaves CLAUDE.md as the repo has it: no Two shells line.
-      - name: install.ps1 added the Two shells line (Windows)
+      # A patch that silently did nothing leaves CLAUDE.md as the repo has it: no Two shells line. One that drifted puts it
+      # under another heading. Python, not pwsh, so the same block runs on a machine without pwsh.
+      - name: "install.ps1 added the Two shells line under ## Tools (Windows)"
         if: runner.os == 'Windows'
-        shell: pwsh
-        run: if (-not (Get-Content -Raw "$HOME/.claude/CLAUDE.md").Contains('- **Two shells**')) { throw 'install.ps1 did not add the Two shells line to CLAUDE.md' }
+        shell: python
+        run: |
+          import os, re, sys
+          md = open(os.path.expanduser("~/.claude/CLAUDE.md"), encoding="utf-8").read().replace("\r\n", "\n")
+          tools = re.search(r"^## Tools\n(.*?)(?=^## |\Z)", md, re.M | re.S)
+          sys.exit(None if tools and re.search(r"^- \*\*Two shells\*\*", tools.group(1), re.M) else "install.ps1 did not add the Two shells line under ## Tools in CLAUDE.md")
       # --repo-only: the runner has none of the owner's skills, plugins or settings.
       - run: python bin/check --repo-only
