@@ -56,7 +56,7 @@ To follow the repo instead of copying it, link each file and enable the `armariu
 git ls-files claude/common claude/unix | grep -v settings.example.json | while read f; do d=~/.claude/${f#claude/*/}; mkdir -p "$(dirname "$d")"; [ -e "$d" ] || ln -s "$PWD/$f" "$d"; done
 ```
 
-Settings are opt-in. `settings.example.json` sets `defaultMode` to `auto` and turns on `skipDangerousModePermissionPrompt` and `skipAutoPermissionPrompt`, so Claude Code stops asking before many actions. It also pins my model choices (`haiku` as default, `claude-opus-5-6` as advisor). Copy into your own `settings.json` only the blocks you want, at least the `hooks` block if you want the hooks to run.
+Settings are opt-in. `settings.example.json` sets `defaultMode` to `auto` and turns on `skipDangerousModePermissionPrompt` and `skipAutoPermissionPrompt`, so Claude Code stops asking before many actions. It also pins my model choices (`haiku` as default, `claude-opus-5-6` as advisor) and turns on the ponytail plugin at level `ultra` (env key `PONYTAIL_DEFAULT_MODE`), with context-mode off; [docs/requirements.md](docs/requirements.md) says how to change either. Copy into your own `settings.json` only the blocks you want, at least the `hooks` block if you want the hooks to run.
 
 Windows and pi have their own steps: [claude/windows/README.md](claude/windows/README.md) and [docs/pi.md](docs/pi.md).
 
