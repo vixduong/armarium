@@ -1,8 +1,8 @@
 # Rules
 
-**Done, for code.** The repo's gate is green after your last edit and it ran the tests you changed. New behaviour, or a fixed bug, has a test you saw fail first, because a test that never failed proves nothing. Fix a bug where it starts: when the fault is in shared code, fix it there and check each caller, because a patch in one caller leaves the others wrong. Before you restructure code, run the gate once so you know it was green. Docs, config and callers that name what you changed are updated, and an edited settings file still parses. Say plainly what you did not check.
+**Done, for code.** The repo's gate is green after your last edit and it ran the tests you changed. New behaviour, or a fixed bug, has a test you saw fail first. Run it and read the failure before you write the fix, in a separate step: a fix written in the same command as the test run was written blind, and a test that stops on an import error has not failed yet. Fix a bug where it starts: when the fault is in shared code, fix it there and check each caller, because a patch in one caller leaves the others wrong. Before you restructure code, run the gate once so you know it was green. Docs, config and callers that name what you changed are updated, and an edited settings file still parses. Say plainly what you did not check.
 
-**Compatibility.** When you rename or move a config key, schema or public name, the old one keeps working until the user says otherwise, and a test shows it.
+**Compatibility.** When you rename or move a config key, schema or public name, the old one keeps working until the user says otherwise. Write the test of the old name first and see it fail, and tell the user how to go back.
 
 **Git.** Run `git status` before and after, and stage only what was asked. A failing hook is a finding to report.
 
