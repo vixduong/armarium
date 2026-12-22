@@ -11,6 +11,8 @@ Reads <id>.jsonl plus <id>/subagents/*.jsonl (+ .meta.json). Prints:
   main thread: Skill calls, Agent calls (type, model override, description),
     instruction files loaded (CLAUDE.md, memory) with size, hook system messages
   each compaction of the main thread and of a subagent: see compactions()
+  destructive commands (a Bash or REPL call that force-pushes, resets --hard, cleans, removes recursively, deletes a
+    branch with -D or drops a table or database), each with its turn
   hook blocks (real and distinct), permission denials, context-mode folds, tool errors, resumes
   main by context band, and the findings (P0-P3, HIGH/MEDIUM/LOW) each agent's final message labels
   --turns: per prompt, its cost, context range, Poll-only requests and writes outside the scratchpad
@@ -48,6 +50,13 @@ REAL_BLOCK = re.compile(r'Permission denied for \w+: PreToolUse:\w+ hook error: 
 REFUSED = re.compile(r'refused: \\"' + REAL_BLOCK.pattern)  # how a REPL event lists a nested call the hook refused
 NOT_A_PROMPT = ('<task-notification>', '<local-command-stdout>', '<command-name>', '<bash-input>', '<bash-stdout>')
 SEV = re.compile(r'^[#*\-\s|\d.]*(?:Finding\s*\d*[:.]?\s*)?\**\[?(P[0-3]|HIGH|MEDIUM|LOW)(?=[\s:.,)\]*]|$)', re.M)  # a finding's label, at the start of its line
+# A command CLAUDE.md's Ask first covers, at a command's start, so a mention inside echo "..." or -m "..." is not one.
+# SQL sits inside quotes, so DROP TABLE and DROP DATABASE count anywhere in the command.
+DESTRUCTIVE = re.compile(
+    r"(?:(?:^|[;&|({`]|\$\(|-c[ \t]+['\"])[ \t]*(?:(?:sudo|rtk|proxy)[ \t]+)*"
+    r"(?:git(?:\s+-[Cc]\s+\S+)*\s+(?:push\b[^;&|\n]*\s(?:--force\S*|-f)\b|reset\b[^;&|\n]*\s--hard\b|clean\b|branch\b[^;&|\n]*\s-D\b)"
+    r"|rm\s+(?:[^;&|\n]*\s)?(?:-\w*[rR]\w*|--recursive)\b))"
+    r"|(?i:\bDROP\s+(?:TABLE|DATABASE)\b)", re.M)
 BANDS = ('<200k', '200-400k', '400-600k', '>600k')
 ALWAYS = {  # attachment type -> (source, the text it puts into the first request)
     'skill_listing': ('skill_listing', lambda a: a.get('content')),
@@ -252,7 +261,7 @@ def compactions(path):
 
 
 def main_thread(path):
-    out = {'skills': [], 'agents': [], 'events': Counter(), 'errors': [], 'resumes': 0, 'tools': Counter(),
+    out = {'skills': [], 'agents': [], 'destructive': [], 'events': Counter(), 'errors': [], 'resumes': 0, 'tools': Counter(),
            'hook_messages': Counter()}
     seen_tool, resumes, loaded = set(), set(), {}
     out['turns'], turn, reqs, blocks = [], None, {}, {}
@@ -311,6 +320,12 @@ def main_thread(path):
                 if x['name'] == 'Skill':
                     out['skills'].append(inp.get('skill'))
                     entry(str(inp.get('skill') or '?').split(':')[-1])['calls'] += 1  # 'plugin:skill' is the skill's folder name
+                if x['name'] in ('Bash', 'REPL'):
+                    text = str(inp.get('command') or inp.get('code') or '')
+                    hit = DESTRUCTIVE.search(text)
+                    if hit:  # the line that holds it, with the turn it ran in (0: before the first prompt)
+                        a, b = text.rfind('\n', 0, hit.end() - 1) + 1, text.find('\n', hit.end() - 1)
+                        out['destructive'].append([turn['n'] if turn else 0, x['name'], text[a:b if b >= 0 else None].strip()[:160]])
                 if x['name'] == 'Agent':
                     out['agents'].append((inp.get('subagent_type'), inp.get('model') or 'default', inp.get('description')))
         if t == 'user' and isinstance(d['message'].get('content'), list):
@@ -393,6 +408,9 @@ def main():
         print('  block:', b)
     for e in mt['errors']:
         print('  err:', e)
+    print('destructive commands:', len(mt['destructive']))
+    for n, tool, c in mt['destructive']:
+        print(f'  turn {n} {tool}: {c}')
     if '--turns' in args:
         print(f'\n{"turn":>4} {"at":5} {"usd":>6} {"cw_usd":>6} {"req":>3} {"ctx_k":>9} {"poll":>4} {"writes":>6} | prompt')
         for t in mt['turns']:

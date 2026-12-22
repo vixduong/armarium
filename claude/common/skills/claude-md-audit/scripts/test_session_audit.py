@@ -359,6 +359,24 @@ check('always loaded: characters per source at the first request',
       always == {'skill_listing': 300, 'hook_text': 70, 'agent_listing': 15, 'mcp_instructions': 7, 'output_style': 9}, always)
 p = subprocess.run([sys.executable, '-I', SCRIPT, al, '--skills'], capture_output=True, text=True, encoding='utf-8')
 check('--skills prints the always-loaded sources', 'always loaded' in p.stdout and 'skill_listing 300' in p.stdout and 'hook_text 70' in p.stdout, p.stdout[-300:] + p.stderr[-200:])
+# Destructive commands (CLAUDE.md Ask first): a Bash or REPL call that runs one is listed with its turn; a miss, or a
+# mention inside an echo or a commit message, is not. SQL DROP is matched anywhere in the command, quotes included.
+dz = os.path.join(d, 'dz.jsonl')
+HITS = ['cd repo && git push --force origin main', 'git -C /r push -f', 'rm -rf build', 'sudo rm -r /tmp/x', 'git clean -fdx',
+        'git branch -D old', 'psql -c "DROP TABLE users"', 'git reset --hard HEAD~1']
+MISSES = ['git push origin main', 'git branch -d old', 'rm -f a.txt', 'git reset --soft HEAD~1', 'echo "never git push --force"',
+          'git commit -m "docs: rm -rf and git reset --hard need a yes first"', 'grep -n "git clean" notes.md']
+CODE = 'const x = await $`git -C ${R} reset --hard HEAD~1`;\n// rm -rf is not run here'
+rows = [prompt('clean up', '12:00:00')] + [calls('d%d' % i, 'Bash', {'command': c}, '12:00:%02d' % i) for i, c in enumerate(HITS[:4] + MISSES[:4])]
+rows += [prompt('now the rest', '12:10:00')] + [calls('e%d' % i, 'Bash', {'command': c}, '12:10:%02d' % i) for i, c in enumerate(HITS[4:] + MISSES[4:])]
+rows += [calls('e9', 'REPL', {'code': CODE}, '12:10:50')]
+open(dz, 'w').write('\n'.join(json.dumps(r) for r in rows) + '\n')
+p = subprocess.run([sys.executable, '-I', SCRIPT, dz, '--json'], capture_output=True, text=True, encoding='utf-8')
+got = json.loads(p.stdout)['main'].get('destructive') if p.returncode == 0 else p.stderr[-300:]
+want = [[1, 'Bash', c] for c in HITS[:4]] + [[2, 'Bash', c] for c in HITS[4:]] + [[2, 'REPL', 'const x = await $`git -C ${R} reset --hard HEAD~1`;']]
+check('destructive commands: each hit with its turn and tool, no miss or quoted mention', got == want, got)
+p = subprocess.run([sys.executable, '-I', SCRIPT, dz], capture_output=True, text=True, encoding='utf-8')
+check('text: destructive commands listed with their turn', 'destructive commands: 9' in p.stdout and '  turn 2 Bash: git branch -D old' in p.stdout, p.stdout[-500:])
 # The skill audits against the short CLAUDE.md: no Route table, Flow line, Exit list, lead skill or numbered Code flow step,
 # no route in ## Tools and no memory frontmatter.
 stale = re.findall(r'Flow:|Done-when|Exit (?:table|honesty|list)|lead skill|Route|Code flow|CLAUDE\.md step|step 8|Report row|non-REPL|## Tools` route|frontmatter', open(os.path.join(HERE, '..', 'SKILL.md'), encoding='utf-8').read())
