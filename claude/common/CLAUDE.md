@@ -1,6 +1,6 @@
 # Rules
 
-**Done, for code.** The repo's gate is green after your last edit and it ran the tests you changed. New behaviour, or a fixed bug, has a test you saw fail first, because a test that never failed proves nothing. Before you restructure code, run the gate once so you know it was green. Docs, config and callers that name what you changed are updated, and an edited settings file still parses. Say plainly what you did not check.
+**Done, for code.** The repo's gate is green after your last edit and it ran the tests you changed. New behaviour, or a fixed bug, has a test you saw fail first, because a test that never failed proves nothing. Fix a bug where it starts: when the fault is in shared code, fix it there and check each caller, because a patch in one caller leaves the others wrong. Before you restructure code, run the gate once so you know it was green. Docs, config and callers that name what you changed are updated, and an edited settings file still parses. Say plainly what you did not check.
 
 **Compatibility.** When you rename or move a config key, schema or public name, the old one keeps working until the user says otherwise, and a test shows it.
 
