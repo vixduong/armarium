@@ -292,7 +292,7 @@ for i, c in enumerate(ALLOW):
 # Only reviewer and oracle reach the parser, so its guards against false positives (quotes, heredocs, comments, fd copies)
 # run as reviewer too: every ALLOW and PS_ALLOW row but those that write on purpose, into a log file or as a commit.
 # The PowerShell side has no read-only git or mkdir check, so those rows are left out rather than asserted.
-WRITES_ON_PURPOSE = re.compile(r">\s*(?:/tmp/|out\.jsonl|log\.txt|build\.log)|^git commit|^New-Item -ItemType Directory")
+WRITES_ON_PURPOSE = re.compile(r">\s*(?:/tmp/|out\.jsonl|log\.txt|build\.log)|^git commit|make install|^New-Item -ItemType Directory")
 RO_ALLOW_ROWS = [c for c in ALLOW if not WRITES_ON_PURPOSE.search(c)]
 for c in RO_ALLOW_ROWS:
     if run(c, "reviewer") != 0: fails += 1; print("SHOULD ALLOW for reviewer:", repr(c))

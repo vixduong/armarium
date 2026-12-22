@@ -24,13 +24,14 @@ Bands and turns price the top-level usage only: an advisor call's cost is in the
 Notes it handles: usage deduped by requestId; '<synthetic>' entries skipped; Code Mode nested
 calls (ids starting 'repl_') counted once; `claude -r` appends to the same .jsonl (a resume
 shows as a 'SessionStart:resume' hook attachment); background subagents keep writing after the main end_turn.
-Prices: per MTok, from the claude-api skill (2026-11). Update PRICES when they change.
+Prices: per MTok, from the claude-api skill (2026-11); the 5.6 rows from the platform pricing page (2026-12-22). Update PRICES when they change.
 """
 import glob, html, json, os, re, sys
 from collections import Counter
 
 PRICES = {  # input, output, cache read; cache write = input x 1.25 (5m) or x 2 (1h)
     'opus-5-5': (4.0, 20.0, 0.20), 'sonnet-5-5': (2.0, 10.0, 0.10),
+    'opus-5-6': (4.0, 20.0, 0.20), 'sonnet-5-6': (2.0, 10.0, 0.10),
     'haiku-5-5': (0.10, 0.50, 0.01), 'fable-5-2': (8.0, 40.0, 0.20),
 }
 UNPRICED = set()  # advisor models already warned about

@@ -77,6 +77,15 @@ check('advisor calls priced at their own model', s.get('advisor_usd') == 4.0, s.
 check('advisor tokens and model are counted', s.get('tokens', {}).get('input_tokens') == 1_000_005 and s.get('models', {}).get('opus-5-5') == 1, (s.get('tokens'), s.get('models')))
 check('an unpriced advisor model is reported once', p.stderr.count('claude-unknown-9') == 1, p.stderr[-300:])
 check('advisor cost counts in the agent total', abs(s.get('usd', 0) - 4.01) < 0.001, s.get('usd'))
+o56 = os.path.join(d, 'o56.jsonl')  # a request on claude-opus-5-6 that calls an advisor on the same model
+row = asst('o1', 'claude-opus-5-6', 'Bash', 'o1', inp=1_000_000)
+row['message']['usage']['iterations'] = [{'type': 'message', 'input_tokens': 1_000_000},
+                                         {'type': 'advisor_message', 'model': 'claude-opus-5-6', 'input_tokens': 1_000_000}]
+open(o56, 'w').write(json.dumps(row) + '\n')
+q = subprocess.run([sys.executable, '-I', SCRIPT, o56, '--json'], capture_output=True, text=True)
+o = json.loads(q.stdout)['agents'][0][2] if q.returncode == 0 else {}
+check('opus-5-6: a request and its advisor call are priced, with no warning', (o.get('usd'), o.get('advisor_usd')) == (8.0, 4.0) and 'no price' not in q.stderr,
+      (o.get('usd'), o.get('advisor_usd'), q.stderr[-200:]))
 loaded = [f[0] for f in data['main'].get('loaded', [])]
 check('loaded instruction files', '/u/.nvm/CLAUDE.md' in loaded and '/u/.claude/CLAUDE.md' in loaded, loaded)
 hm = data['main'].get('hook_messages', {})

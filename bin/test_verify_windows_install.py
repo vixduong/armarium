@@ -29,7 +29,7 @@ def verify():
 out, err = verify()
 ships = [l for l in out if "repo ships" in l]
 
-check("a file the repo no longer ships is named", "FAIL agents: only files the repo ships (extra: tester.md)" in ships, ships or p.stderr[-160:])
+check("a file the repo no longer ships is named", "FAIL agents: only files the repo ships (extra: tester.md)" in ships, ships or err[-160:])
 check("a folder that matches the repo passes", "ok   rules: only files the repo ships" in ships, ships)
 SHELLS = "CLAUDE.md: Two shells line under ## Tools"
 check("a CLAUDE.md without the Two shells line fails", "FAIL " + SHELLS in out, [l for l in out if SHELLS in l] or err[-160:])
