@@ -13,7 +13,7 @@ My Claude Code setup in one repo: a global `CLAUDE.md`, `settings.json`, hooks, 
 - Every final reply lists the "done when" items, each marked with its evidence or the reason it failed.
 - A separate section covers when to use subagents, how to prompt them, and how to check what they report.
 
-Hooks enforce the rules a model tends to skip. `agent-no-downgrade`, `write-fold-guard` and `bash-ban-shell-writes` (for `reviewer` and `oracle` only) block a tool call, and six more run at session start. `flow-skill-check` and `reviewer-gate` were removed in L0; `bash-ban-raw-tools` and `run-cli-hook`, which ran `rtk` on each Bash call, are not wired since L0. [docs/hooks.md](docs/hooks.md) says what each one does, and [docs/rule-origins.md](docs/rule-origins.md) records the incident behind each rule.
+Hooks enforce the rules a model tends to skip. `agent-no-downgrade`, `write-fold-guard` and `bash-ban-shell-writes` (for `reviewer` and `oracle` only) block a tool call, and six more run at session start. `flow-skill-check` and `reviewer-gate` were removed in L0; `bash-ban-raw-tools`, and `run-cli-hook`, which ran `rtk` on each Bash call, are not wired since L0. [docs/hooks.md](docs/hooks.md) says what each one does, and [docs/rule-origins.md](docs/rule-origins.md) records the incident behind each rule.
 
 ## What is inside
 
