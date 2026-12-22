@@ -103,9 +103,14 @@ def short(model):
     return (model or '?').replace('claude-', '')
 
 
+def price(m):
+    """PRICES row of model m, read as its base model when it carries a context suffix ([1m]) or a date (-20261220)."""
+    return PRICES.get(re.sub(r'(\[[^\]]*\]|-\d{8})$', '', m))
+
+
 def cost(m, u):
     """One request's cost in USD by part, at model m's prices; empty when the model has no price."""
-    p = PRICES.get(m)
+    p = price(m)
     if not p:
         return {}
     w1h = (u.get('cache_creation') or {}).get('ephemeral_1h_input_tokens', 0) or 0
@@ -180,7 +185,7 @@ def usage(path):
             models[am] += 1
             for k in ('input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens'):
                 tot[k] += it.get(k, 0) or 0
-            ap = PRICES.get(am)
+            ap = price(am)
             if not ap:
                 if am not in UNPRICED:
                     UNPRICED.add(am)

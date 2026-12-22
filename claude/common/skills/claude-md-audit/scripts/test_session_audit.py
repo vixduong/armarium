@@ -86,6 +86,27 @@ q = subprocess.run([sys.executable, '-I', SCRIPT, o56, '--json'], capture_output
 o = json.loads(q.stdout)['agents'][0][2] if q.returncode == 0 else {}
 check('opus-5-6: a request and its advisor call are priced, with no warning', (o.get('usd'), o.get('advisor_usd')) == (8.0, 4.0) and 'no price' not in q.stderr,
       (o.get('usd'), o.get('advisor_usd'), q.stderr[-200:]))
+
+
+def priced(model, inp=0, out=0, advisor=None):
+    """usd, advisor_usd and stderr of a one-request transcript on model; advisor: the model of one advisor call of 1M input tokens."""
+    f = os.path.join(d, 'priced.jsonl')
+    row = asst('p1', model, 'Bash', 'p1', inp=inp, out=out)
+    if advisor:
+        row['message']['usage']['iterations'] = [{'type': 'message', 'input_tokens': inp, 'output_tokens': out},
+                                                 {'type': 'advisor_message', 'model': advisor, 'input_tokens': 1_000_000}]
+    open(f, 'w').write(json.dumps(row) + '\n')
+    q = subprocess.run([sys.executable, '-I', SCRIPT, f, '--json'], capture_output=True, text=True)
+    a = json.loads(q.stdout)['agents'][0][2] if q.returncode == 0 else {}
+    return a.get('usd'), a.get('advisor_usd'), q.stderr
+
+
+check('sonnet-5-6: 2 USD in and 10 out per million tokens', priced('claude-sonnet-5-6', inp=1_000_000, out=1_000_000)[:2] == (12.0, 0.0), priced('claude-sonnet-5-6', inp=1_000_000, out=1_000_000))
+check('a [1m] suffix is priced as its base model', priced('claude-opus-5-6[1m]', inp=1_000_000, out=1_000_000)[:2] == (24.0, 0.0), priced('claude-opus-5-6[1m]', inp=1_000_000, out=1_000_000))
+dated = priced('claude-sonnet-5-6-20261220', inp=1_000_000, advisor='claude-opus-5-6-20261220')
+check('a dated id is priced as its base model, on a request and on an advisor call', dated[:2] == (6.0, 4.0) and 'no price' not in dated[2], dated)
+unknown = priced('claude-unknown-9-20261220', inp=1_000_000, advisor='claude-unknown-9[1m]')
+check('an unknown model with a suffix still costs 0 and its advisor call warns', unknown[:2] == (0.0, 0.0) and 'no price for advisor model claude-unknown-9[1m]' in unknown[2], unknown)
 loaded = [f[0] for f in data['main'].get('loaded', [])]
 check('loaded instruction files', '/u/.nvm/CLAUDE.md' in loaded and '/u/.claude/CLAUDE.md' in loaded, loaded)
 hm = data['main'].get('hook_messages', {})
