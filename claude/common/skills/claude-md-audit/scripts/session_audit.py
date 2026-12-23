@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Facts from one Claude Code session transcript, for judging how the config steered it.
 
-Usage: python3 -I session_audit.py <session-id | path/to/<id>.jsonl> [--cwd-slug SLUG] [--json] [--turns] [--skills]
+Usage: python3 -I session_audit.py <session-id | path/to/<id>.jsonl> [--cwd-slug SLUG] [--json] [--turns] [--skills] [--errors]
 
 Reads <id>.jsonl plus <id>/subagents/*.jsonl (+ .meta.json). Prints:
   per agent: type, model, requests, tokens, cost in USD and its mix, first-request and peak
@@ -16,6 +16,8 @@ Reads <id>.jsonl plus <id>/subagents/*.jsonl (+ .meta.json). Prints:
   hook blocks (real and distinct), permission denials, context-mode folds, tool errors, resumes
   main by context band, and the findings (P0-P3, HIGH/MEDIUM/LOW) each agent's final message labels
   --turns: per prompt, its cost, context range, Poll-only requests and writes outside the scratchpad
+  --errors: per failed call of the main thread, its turn, time, tool and command, and the error (over 600 characters: its first and last 300);
+    a REPL script that threw is listed at the time it ended, without its code
   --skills: per skill of the main thread, its calls, full bodies (a user text that starts 'Base directory for this skill:'),
     their characters, the copies after the first and how many of those follow a compaction; subagent bodies are named apart;
     and the characters each always-loaded source (skill listing, agent listing, MCP instructions, output style, hook text)
@@ -261,9 +263,10 @@ def compactions(path):
 
 
 def main_thread(path):
-    out = {'skills': [], 'agents': [], 'destructive': [], 'events': Counter(), 'errors': [], 'resumes': 0, 'tools': Counter(),
+    out = {'skills': [], 'agents': [], 'destructive': [], 'events': Counter(), 'errors': [], 'error_calls': [], 'resumes': 0, 'tools': Counter(),
            'hook_messages': Counter()}
     seen_tool, resumes, loaded = set(), set(), {}
+    made = {}  # tool_use id -> turn, time, tool, command: what --errors prints beside a failed result
     out['turns'], turn, reqs, blocks = [], None, {}, {}
     always, asked = out.setdefault('always', Counter()), False  # characters per source, until the first reply
     sk, window, last = out.setdefault('skill_bodies', {}), 0, {}  # last: skill -> the compaction window of its latest body
@@ -311,6 +314,9 @@ def main_thread(path):
                 seen_tool.add(x['id'])
                 out['tools'][x['name']] += 1
                 inp = x.get('input') or {}
+                made[x['id']] = [turn['n'] if turn else 0, (d.get('timestamp') or '')[11:19], x['name'],  # a script that threw gets a synthetic call with no code
+                                 '(script threw; its code is in an earlier REPL call)' if x['id'].startswith('repl-error-') else
+                                 ' '.join(str(inp.get('command') or inp.get('code') or json.dumps(inp, ensure_ascii=False)).split())[:300]]
                 if turn:
                     turn['tools'] += 1
                     if k in reqs:
@@ -340,6 +346,10 @@ def main_thread(path):
                     blocks[html.unescape(m.group(1))[:160]] = True  # a REPL event holds the message HTML-escaped
                 if x.get('is_error'):
                     out['errors'].append(s[:160])
+                    c = x.get('content')
+                    said = c if isinstance(c, str) else ' '.join(str(b.get('text') or '') for b in c or [] if isinstance(b, dict))
+                    said = ' '.join(said.split())  # a shell prints the output first and the failure last: keep both ends
+                    out['error_calls'].append(made.get(x.get('tool_use_id'), [0, '', '?', '']) + [said if len(said) <= 600 else said[:300] + ' … ' + said[-300:]])
     for turn, m, u, used in reqs.values():
         c, size = cost(m, u), context(u)
         turn['usd'] += sum(c.values())
@@ -411,6 +421,10 @@ def main():
     print('destructive commands:', len(mt['destructive']))
     for n, tool, c in mt['destructive']:
         print(f'  turn {n} {tool}: {c}')
+    if '--errors' in args:
+        print('\ntool errors, main thread')
+        for n, at, tool, cmd, e in mt['error_calls']:
+            print(f'  turn {n} {at} {tool}: {cmd}\n    {e}')
     if '--turns' in args:
         print(f'\n{"turn":>4} {"at":5} {"usd":>6} {"cw_usd":>6} {"req":>3} {"ctx_k":>9} {"poll":>4} {"writes":>6} | prompt')
         for t in mt['turns']:

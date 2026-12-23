@@ -377,6 +377,28 @@ want = [[1, 'Bash', c] for c in HITS[:4]] + [[2, 'Bash', c] for c in HITS[4:]] +
 check('destructive commands: each hit with its turn and tool, no miss or quoted mention', got == want, got)
 p = subprocess.run([sys.executable, '-I', SCRIPT, dz], capture_output=True, text=True, encoding='utf-8')
 check('text: destructive commands listed with their turn', 'destructive commands: 9' in p.stdout and '  turn 2 Bash: git branch -D old' in p.stdout, p.stdout[-500:])
+# --errors: each failed call of the main thread with its turn, time, tool and command. An error over 600 characters keeps
+# its first and last 300: a shell prints the output first and the failure last.
+er = os.path.join(d, 'er.jsonl')
+LONG = 'Exit code 1 ' + 'x' * 900 + ' no matches found: *ui*'
+threw = calls('f5', 'REPL', {}, '13:05:20')  # a script that threw: Claude Code writes a synthetic call with this id and no code
+threw['message']['content'][0]['id'], threw['message']['model'] = 'repl-error-1', '<synthetic>'
+rows = [prompt('look', '13:00:00'), calls('f1', 'Bash', {'command': 'ls rules;\nhead rules/*ui*'}, '13:00:05'), failed('xf1', LONG),
+        calls('f2', 'Bash', {'command': 'true'}, '13:00:09'), result('xf2', 'fine'),
+        prompt('again', '13:05:00'), calls('f3', 'Read', {'file_path': '/gone.md'}, '13:05:02'), failed('xf3', [{'type': 'text', 'text': 'File does not exist.'}]),
+        calls('f4', 'REPL', {'code': 'await $`false`'}, '13:05:10'), failed('xf4', 'exit 1'), threw, failed('repl-error-1', 'Thrown at 2:1'),
+        failed('xnone', 'orphan')]
+open(er, 'w').write('\n'.join(json.dumps(r) for r in rows) + '\n')
+p = subprocess.run([sys.executable, '-I', SCRIPT, er, '--json'], capture_output=True, text=True, encoding='utf-8')
+got = json.loads(p.stdout)['main'].get('error_calls') if p.returncode == 0 else p.stderr[-300:]
+want = [[1, '13:00:05', 'Bash', 'ls rules; head rules/*ui*', LONG[:300] + ' … ' + LONG[-300:]], [2, '13:05:02', 'Read', '{"file_path": "/gone.md"}', 'File does not exist.'],
+        [2, '13:05:10', 'REPL', 'await $`false`', 'exit 1'], [2, '13:05:20', 'REPL', '(script threw; its code is in an earlier REPL call)', 'Thrown at 2:1'],
+        [0, '', '?', '', 'orphan']]
+check('error calls: each failed call with its turn, time, tool, command, and the head and tail of its error', got == want, str(got)[-120:])
+p = subprocess.run([sys.executable, '-I', SCRIPT, er, '--errors'], capture_output=True, text=True, encoding='utf-8')
+check('--errors prints the command and the end of a long error', '  turn 1 13:00:05 Bash: ls rules; head rules/*ui*' in p.stdout and 'no matches found: *ui*' in p.stdout, p.stdout[-500:] + p.stderr[-200:])
+p = subprocess.run([sys.executable, '-I', SCRIPT, er], capture_output=True, text=True, encoding='utf-8')
+check('without --errors the command is not printed', p.returncode == 0 and 'head rules' not in p.stdout and 'tool errors: 5' in p.stdout, p.stdout[-300:])
 # The skill audits against the short CLAUDE.md: no Route table, Flow line, Exit list, lead skill or numbered Code flow step,
 # no route in ## Tools and no memory frontmatter.
 stale = re.findall(r'Flow:|Done-when|Exit (?:table|honesty|list)|lead skill|Route|Code flow|CLAUDE\.md step|step 8|Report row|non-REPL|## Tools` route|frontmatter', open(os.path.join(HERE, '..', 'SKILL.md'), encoding='utf-8').read())

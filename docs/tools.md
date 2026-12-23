@@ -15,14 +15,14 @@ All three are in `claude/common/skills/` and have `disable-model-invocation: tru
 - Plugins and hooks: did each rewrite, fold or block help the agent that received it?
 - Config health: which instructions conflict, went unused, or are already an open issue?
 
-Each failed check is filed by layer: CLAUDE.md, rule, skill, agent, hook, plugin or repo. The layer decides where the fix goes, and you pick which fixes to apply.
+Each failed check is filed by layer: CLAUDE.md, rule, skill, agent, hook, plugin or repo. The layer decides where the fix goes, and you pick which fixes to apply. A fix has to pass [SCOPE.md](../SCOPE.md) first: under a stop rule only a safety fix is proposed, and the rest stay issues.
 
-`scripts/session_audit.py <session-id>` prints the facts the checks read: per agent the cost in USD, context size and folds received, and for the main thread the skill and agent calls, instruction files loaded, hook blocks, destructive commands with their turn, and tool errors. `--turns` adds a row per prompt and `--skills` a row per skill. Its prices are per million tokens, dated 2026-11, with the 5.6 models dated 2026-12-22; update `PRICES` when they change. `scripts/wait_quiet.py` waits until a running session and all its subagents go quiet.
+`scripts/session_audit.py <session-id>` prints the facts the checks read: per agent the cost in USD, context size and folds received, and for the main thread the skill and agent calls, instruction files loaded, hook blocks, destructive commands with their turn, and tool errors. `--turns` adds a row per prompt, `--skills` a row per skill and `--errors` each failed call with its command. Its prices are per million tokens, dated 2026-11, with the 5.6 models dated 2026-12-22; update `PRICES` when they change. `scripts/wait_quiet.py` waits until a running session and all its subagents go quiet.
 
 The skill is written for the owner's machine. Before you run it, change these in its `SKILL.md`:
 
 - the report path, `/Users/Shared/claude-evals/session-<id8>/report.md` (steps 6 and 7);
-- `~/projects/armarium`, where it reads `git log` and adds rows to `docs/rule-origins.md` (steps 3 and 7);
+- `~/projects/armarium`, where it reads `git log` and adds rows to `docs/rule-origins.md` (steps 3, 6 and 7);
 - the issue repo, `vixduong/armarium-audits`, which is private (step 6 and the Open issues check).
 
 It also calls the skills `writing-for-agents`, `retro` and `humanizer`; [requirements.md](requirements.md) says where each comes from. Each fix an audit led to has a row in [rule-origins.md](rule-origins.md), and the rows of its first run are under "Changed after watching one real session".
