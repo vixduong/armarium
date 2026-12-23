@@ -15,7 +15,7 @@ All three are in `claude/common/skills/` and have `disable-model-invocation: tru
 - Plugins and hooks: did each rewrite, fold or block help the agent that received it?
 - Config health: which instructions conflict, went unused, or are already an open issue?
 
-Each failed check is filed by layer: CLAUDE.md, rule, skill, agent, hook, plugin or repo. The layer decides where the fix goes, and you pick which fixes to apply. A fix has to pass [SCOPE.md](../SCOPE.md) first: under a stop rule only a safety fix is proposed, and the rest stay issues.
+Each failed check is filed by layer: CLAUDE.md, rule, skill, agent, hook, plugin or repo. The layer decides where the fix goes, and you pick which fixes to apply. A fix has to pass [SCOPE.md](../SCOPE.md) first: under a stop rule only a safety fix is proposed, and the rest are comments on the stop rule's tracker issue.
 
 `scripts/session_audit.py <session-id>` prints the facts the checks read: per agent the cost in USD, context size and folds received, and for the main thread the skill and agent calls, instruction files loaded, hook blocks, destructive commands with their turn, and tool errors. `--turns` adds a row per prompt, `--skills` a row per skill and `--errors` each failed call with its command. Its prices are per million tokens, dated 2026-11, with the 5.6 models dated 2026-12-22; update `PRICES` when they change. `scripts/wait_quiet.py` waits until a running session and all its subagents go quiet.
 
