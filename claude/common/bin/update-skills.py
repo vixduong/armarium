@@ -7,7 +7,7 @@ One `npx skills@latest add <source> -g -y -s <names> -a <AGENTS>` per source: ad
 fresh machine and updates on this one. AGENTS keeps the current layout: the files in ~/.agents/skills, a symlink in
 ~/.claude/skills. add exits 0 and skips a -s name its source no longer has, so every name must get a new updatedAt in
 ~/.agents/.skill-lock.json, else it prints "missing". Exit 1 if an add failed or a skill is missing. Not here: rex
-(`rex skill`), the armarium skills (claude-md-audit, eval-kit, video-ref: symlinks), codebase-memory (its MCP install)
+(`rex skill`), the armarium skills (claude-md-audit, config-finding, eval-kit, video-ref: symlinks), codebase-memory (its MCP install)
 and plugin skills (update-plugins.py)."""
 import json, os, shutil, subprocess, sys
 
