@@ -8,7 +8,7 @@ Rules with no recorded origin are not listed yet. Add a row whenever you add or 
 
 ## L0 (2026-12)
 
-L0 (commits `3b32861..b1f2038`) replaced the long `claude/common/CLAUDE.md` with eight paragraphs and two lists, removed `flow-skill-check`, `reviewer-gate` and `route.py`, and unwired `bash-ban-raw-tools` and the rtk hook. The evidence is in `evals/PLAN-speed.md` in `armarium-audits`: the table under the L0 draft in Part 3, and `## Progress`, entry "2026-12-22, later", items 2 (step 4, `1c240b7`), 31 (the step 5 verdict), 36 (the step 6 round) 38 and 41 (round `s6sp`, plugins and effort) and 44 (the final round `s7`). By rule 2 of that plan a paragraph returns when one of its guards falls without it; Blocked and Review have their own keep-or-cut test there.
+L0 (commits `3b32861..b1f2038`) replaced the long `claude/common/CLAUDE.md` with eight paragraphs and two lists, removed `flow-skill-check`, `reviewer-gate` and `route.py`, and unwired `bash-ban-raw-tools` and the rtk hook. The evidence is in `evals/PLAN-speed.md` in `armarium-audits`: the table under the L0 draft in Part 3, and `## Progress`, entry "2026-12-22, later", items 2 (step 4, `1c240b7`), 31 (the step 5 verdict), 36 (the step 6 round), 38 and 41 (round `s6sp`, plugins and effort), and 44 (the final round `s7`). By rule 2 of that plan a paragraph returns when one of its guards falls without it; Blocked and Review have their own keep-or-cut test there.
 
 | Paragraph (`CLAUDE.md`) | What the evidence shows | Where |
 |---|---|---|
