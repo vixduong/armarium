@@ -4,17 +4,102 @@
     "ENABLE_TOOL_SEARCH": "true",
     "BASH_MAX_OUTPUT_LENGTH": "10000",
     "MAX_MCP_OUTPUT_TOKENS": "10000",
-    "PONYTAIL_DEFAULT_MODE": "lite",
+    "PONYTAIL_DEFAULT_MODE": "ultra",
     "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1"
   },
   "permissions": {
     "deny": [
-      "Read(**/.env)"
+      "Read(**/.env)",
+      "Read(~/.ssh/**)",
+      "Read(~/.aws/**)",
+      "Bash(git * --hard*)",
+      "Bash(* git * --hard*)",
+      "Bash(git clean -*)",
+      "Bash(* git clean -*)",
+      "Bash(git -C * clean -*)",
+      "Bash(* git -C * clean -*)",
+      "Bash(git checkout -- *)",
+      "Bash(* git checkout -- *)",
+      "Bash(* git checkout --)",
+      "Bash(git -C * checkout -- *)",
+      "Bash(git -C * checkout --)",
+      "Bash(* git -C * checkout -- *)",
+      "Bash(* git -C * checkout --)",
+      "Bash(git checkout * -- *)",
+      "Bash(git checkout * --)",
+      "Bash(* git checkout * -- *)",
+      "Bash(* git checkout * --)",
+      "Bash(git -C * checkout * -- *)",
+      "Bash(git -C * checkout * --)",
+      "Bash(* git -C * checkout * -- *)",
+      "Bash(* git -C * checkout * --)",
+      "Bash(git checkout .)",
+      "Bash(* git checkout .)",
+      "Bash(git -C * checkout .)",
+      "Bash(* git -C * checkout .)",
+      "Bash(git checkout -f *)",
+      "Bash(* git checkout -f *)",
+      "Bash(* git checkout -f)",
+      "Bash(git -C * checkout -f *)",
+      "Bash(git -C * checkout -f)",
+      "Bash(* git -C * checkout -f *)",
+      "Bash(* git -C * checkout -f)",
+      "Bash(git checkout --force *)",
+      "Bash(* git checkout --force *)",
+      "Bash(* git checkout --force)",
+      "Bash(git -C * checkout --force *)",
+      "Bash(git -C * checkout --force)",
+      "Bash(* git -C * checkout --force *)",
+      "Bash(* git -C * checkout --force)",
+      "Bash(git restore *)",
+      "Bash(* git restore *)",
+      "Bash(* git restore)",
+      "Bash(git -C * restore *)",
+      "Bash(git -C * restore)",
+      "Bash(* git -C * restore *)",
+      "Bash(* git -C * restore)",
+      "Bash(git stash drop *)",
+      "Bash(* git stash drop *)",
+      "Bash(* git stash drop)",
+      "Bash(git -C * stash drop *)",
+      "Bash(git -C * stash drop)",
+      "Bash(* git -C * stash drop *)",
+      "Bash(* git -C * stash drop)",
+      "Bash(git stash clear *)",
+      "Bash(* git stash clear *)",
+      "Bash(* git stash clear)",
+      "Bash(git -C * stash clear *)",
+      "Bash(git -C * stash clear)",
+      "Bash(* git -C * stash clear *)",
+      "Bash(* git -C * stash clear)",
+      "Bash(git switch --discard-changes *)",
+      "Bash(* git switch --discard-changes *)",
+      "Bash(* git switch --discard-changes)",
+      "Bash(git -C * switch --discard-changes *)",
+      "Bash(git -C * switch --discard-changes)",
+      "Bash(* git -C * switch --discard-changes *)",
+      "Bash(* git -C * switch --discard-changes)",
+      "Bash(git switch -f *)",
+      "Bash(* git switch -f *)",
+      "Bash(* git switch -f)",
+      "Bash(git -C * switch -f *)",
+      "Bash(git -C * switch -f)",
+      "Bash(* git -C * switch -f *)",
+      "Bash(* git -C * switch -f)",
+      "Bash(git switch --force *)",
+      "Bash(* git switch --force *)",
+      "Bash(* git switch --force)",
+      "Bash(git -C * switch --force *)",
+      "Bash(git -C * switch --force)",
+      "Bash(* git -C * switch --force *)",
+      "Bash(* git -C * switch --force)"
     ],
     "defaultMode": "auto"
   },
   "model": "haiku",
   "availableModels": [
+    "claude-opus-5-6",
+    "claude-sonnet-5-6",
     "claude-opus-5-5",
     "claude-sonnet-5-5",
     "claude-fable-5-2",
@@ -68,17 +153,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/.claude/hooks/bash-ban-raw-tools",
-            "timeout": 15
-          },
-          {
-            "type": "command",
             "command": "~/.claude/hooks/bash-ban-shell-writes",
-            "timeout": 15
-          },
-          {
-            "type": "command",
-            "command": "~/.claude/hooks/run-cli-hook rtk hook claude",
             "timeout": 15
           }
         ]
@@ -89,22 +164,6 @@
           {
             "type": "command",
             "command": "~/.claude/hooks/write-fold-guard",
-            "timeout": 15
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "~/.claude/hooks/flow-skill-check",
-            "timeout": 15
-          },
-          {
-            "type": "command",
-            "command": "~/.claude/hooks/reviewer-gate",
             "timeout": 15
           }
         ]
@@ -157,7 +216,7 @@
   "enabledPlugins": {
     "ponytail@ponytail": true,
     "humanizer@humanizer": true,
-    "context-mode@context-mode": true,
+    "context-mode@context-mode": false,
     "hyperframes@hyperframes": false,
     "lemo-opuscar@lemolab": false
   },
@@ -201,10 +260,19 @@
   "effortLevel": "medium",
   "modelSettings": {
     "claude-fable-5-2": {
-      "effortLevel": "medium"
+      "effortLevel": "medium",
+      "autoCompactWindow": 200000
+    },
+    "claude-opus-5-6": {
+      "effortLevel": "medium",
+      "autoCompactWindow": 200000
+    },
+    "claude-sonnet-5-6": {
+      "effortLevel": "high"
     },
     "claude-opus-5-5": {
-      "effortLevel": "medium"
+      "effortLevel": "medium",
+      "autoCompactWindow": 200000
     },
     "claude-haiku-5-5": {
       "effortLevel": "high"
@@ -213,7 +281,7 @@
       "effortLevel": "high"
     }
   },
-  "advisorModel": "claude-opus-5-5",
+  "advisorModel": "claude-opus-5-6",
   "skipDangerousModePermissionPrompt": true,
   "theme": "auto",
   "editorMode": "normal",

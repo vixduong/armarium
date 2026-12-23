@@ -21,6 +21,8 @@ Checkable batch → run everything at `low`, re-run only the failures at `high`.
 
 **Escalate only.** A per-call `model` raises an agent's tier, never lowers it; the only drops are the "Drop when" cells, used when their condition holds and named in the report. A review moved to a cheap tier fails silently: you see it only as the bug it missed. The hook `agent-no-downgrade` blocks any other drop.
 
+**Effort of a review.** A `reviewer` or `oracle` call from a session on opus or fable above `medium` passes that session's effort: run `printenv CLAUDE_EFFORT` in Bash to read it, and tell a subagent your level. `agent-no-downgrade` blocks a lower one.
+
 ## Per agent
 | Agent | Default | Why | Raise when | Drop when |
 |---|---|---|---|---|
@@ -28,5 +30,5 @@ Checkable batch → run everything at `low`, re-run only the failures at `high`.
 | `researcher` | haiku / medium | lookup, not judgment | sonnet / high: answer decides an architecture, dependency, or migration; or sources conflict and must be weighed | — |
 | `worker` | sonnet / high | only agent that writes product code | fable: parent flagged the change as architecturally risky | haiku / medium: mechanical, fully specified edits that a test or build checks |
 | `general-purpose` | inherits the main model; pass `model` per call: sonnet / high for a spec or doc written against settled decisions, reviewed afterwards | built in, no frontmatter, so `agent-no-downgrade` cannot check it; writes specs, docs and other prose | opus / high: the text decides money, migration or a public contract | — |
-| `reviewer` | opus / medium | review is judgment on a diff someone else wrote; the agent's evidence rule (file, line, proof) checks its own findings | the main session's effort when that session is on opus or fable above medium (a sonnet or haiku main session keeps the default). One level above that: a review at it missed a bug, or the diff is hard to undo as `CLAUDE.md` `## Subagents` lists. fable / xhigh: major data migration, final pre-merge re-check | — |
-| `oracle` | fable / medium | judgment with no tool output to lean on; `medium` is enough for a scoped question; the one agent that spends Fable — decisions, not lookups | the main session's effort when that session is on opus or fable above medium, as `CLAUDE.md` `## Subagents` lists | opus / high, else sonnet / high, or at the main session's effort when that is higher, when the Fable limit is exhausted; say so in the report |
+| `reviewer` | opus / medium | review is judgment on a diff someone else wrote; the agent's evidence rule (file, line, proof) checks its own findings | the main session's effort when that session is on opus or fable above medium (a sonnet or haiku main session keeps the default). One level above that: a review at it missed a bug, or the diff is hard to undo (auth or permission, secrets, money, migration). fable / xhigh: major data migration, final pre-merge re-check | — |
+| `oracle` | fable / medium | judgment with no tool output to lean on; `medium` is enough for a scoped question; the one agent that spends Fable — decisions, not lookups | the main session's effort when that session is on opus or fable above medium, as "Effort of a review" says | opus / high, else sonnet / high, or at the main session's effort when that is higher, when the Fable limit is exhausted; say so in the report |

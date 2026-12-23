@@ -1,5 +1,5 @@
 # Code flow step 4: the plan file
-Read at step 4, before the first line of the plan file. A Small diff skips the step; a task on the Plan row reads this after its own playbook. This file is for Claude Code: pi keeps the step in its AGENTS.md.
+Read at step 4, before the first line of the plan file. A Small diff skips the step; a task on the Plan row reads this after its own playbook. This file is for Claude Code: pi's AGENTS.md has had no plan step since L0.
 
 A plan file: approach + files from step 3 + trade-offs + the check per step; it is the reviewer's contract. `EnterPlanMode` only when the user must decide: the plan narrows or departs from the request, a one-way door, or a risk area. A review-fix round extends the plan file.
 - Each acceptance check runs on its own (command + expected output); the implementer's own tests are never the only check for a behavior.

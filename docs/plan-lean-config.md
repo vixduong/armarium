@@ -1,5 +1,7 @@
 # Plan: stop CLAUDE.md growing, then test a general version
 
+Record of the state before L0 (2026-12): the Route table, the `Flow:` line, `flow-skill-check`, `reviewer-gate` and armarium-pi's Flow gate it names were removed in L0.
+
 Contract: the six proposals of the 2026-11-28 retro (session 3822f333), in dependency order. Growth stops first because it is cheap and changes no behaviour. The kit measures next. `CLAUDE.md` itself changes last, by the kit's verdict.
 
 Baseline (2026-11-28, commit `108b9e3`): `claude/common/CLAUDE.md` 16,812 bytes, 88 lines, 13 Route rows, 31 Done-when items; `pi/AGENTS.md` 17,160 bytes. `docs/rule-origins.md`: 96 rows under "## Changed" headings, 1 row under "## Removed".

@@ -36,10 +36,7 @@ for f in ("hooks/armarium-links", "hooks/skill-model-invocable", "hooks/skill-pa
           "hooks/test_armarium_links.py", "hooks/test_skill_model_invocable.py", "hooks/test_skill_patch.py"):
     check("installed " + f, os.path.isfile(os.path.join(DOT, f)))
 md = open(os.path.join(DOT, "CLAUDE.md"), encoding="utf-8").read()
-check("CLAUDE.md: no zsh line", "Shell is zsh" not in md)
-check("CLAUDE.md: no ~/.local/bin path", "~/.local/bin/codebase-memory-mcp" not in md)
-check("CLAUDE.md: Two shells line", "**Two shells**" in md)
-check("CLAUDE.md: RTK covers PowerShell", "Bash and PowerShell run as `rtk" in md)
+check("CLAUDE.md: Two shells line under ## Tools", "## Tools\n- **Two shells**" in md.replace("\r\n", "\n"))
 
 # nothing left behind: install.ps1 only copies, so a file cut from the repo stays in ~/.claude until someone deletes it
 # shortcut: flat folders that only the repo fills; add hooks/ once nothing else writes there

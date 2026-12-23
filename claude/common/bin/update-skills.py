@@ -13,12 +13,10 @@ import json, os, shutil, subprocess, sys
 
 SKILLS = {
     "mattpocock/skills": ["code-review", "codebase-design", "diagnosing-bugs", "domain-modeling", "grill-me", "grill-with-docs", "grilling", "implement", "implement-spec", "pr", "prototype", "research", "retro", "setup-matt-pocock-skills", "tdd", "teach", "to-questionnaire", "to-spec", "to-tickets", "triage", "wayfinder", "writing-for-agents"],
-    "nutlope/hallmark": ["hallmark"],
     "JuliusBrussee/caveman": ["investigate-first", "lean-build", "migration", "safe-refactor", "surgical-patch"],
     "remotion-dev/skills": ["remotion-best-practices"],
     "emilkowalski/skills": ["review-animations"],
     "cloudflare/security-audit-skill": ["security-audit"],
-    "nextlevelbuilder/ui-ux-pro-max-skill": ["ui-ux-pro-max"],
 }
 AGENTS = ["claude-code", "github-copilot", "opencode", "pi"]
 LOCK = os.path.expanduser("~/.agents/.skill-lock.json")

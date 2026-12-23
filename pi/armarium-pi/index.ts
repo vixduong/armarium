@@ -1,7 +1,6 @@
 // armarium-pi: loads armarium's pi rules (AGENTS.md) as a context file, its ~/.pi/agent/ pointers resolved to the repo's
-// shared docs; blocks tool calls until the run's `Flow:` line is written; asks the user before destructive or credential commands;
-// blocks a bash command that writes a file, as judged by the hook Claude Code runs (claude/common/hooks/bash-ban-shell-writes);
-// gives a run one more turn when its final reply has no Exit list.
+// shared docs; asks the user before destructive or credential commands;
+// blocks a bash command of a reviewer or oracle subagent that writes a file, as judged by the hook Claude Code runs (claude/common/hooks/bash-ban-shell-writes).
 // Self-test: python3 -I pi/test_armarium_pi.py
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
@@ -13,8 +12,6 @@ const here = dirname(realpathSync(fileURLToPath(import.meta.url))); // one path 
 const path = join(here, "..", "AGENTS.md");
 const shared = join(here, "..", "..", "claude", "common") + "/";
 
-const FLOW_LINE = /^[\s>*_`#-]*Flow\s*:/m;
-const MAX_FLOW_BLOCKS = 2; // the 3rd message's calls go through: a model that cannot comply must not loop forever
 // shortcut: a pattern check on the command text, so variables, eval, aliases, scripts and other languages get past it;
 // upgrade to an allowlist or a sandbox if a model is seen evading it.
 // Command position: line start, after a shell separator or keyword, or after a wrapper; then VAR=x and a path prefix.
@@ -54,10 +51,12 @@ const onPath = (names: string[]): string | undefined => {
 		for (const name of names) if (isAbsolute(dir) && existsSync(join(dir, name))) return join(dir, name);
 };
 // The hook's reason when it blocks (exit 2). No python, a timeout or any other exit lets the command through, as the hook itself fails open.
+const READ_ONLY = new Set(["reviewer", "oracle"]); // the hook's READ_ONLY: it passes any other agent at once, so no python is started for one
 const shellWrite = (command: string, agent?: string): string | undefined => {
+	if (!agent || !READ_ONLY.has(agent)) return;
 	const python = onPath(process.platform === "win32" ? ["python.exe", "python3.exe"] : ["python3", "python"]);
 	if (!python) return;
-	const input = JSON.stringify({ tool_name: "Bash", tool_input: { command }, ...(agent ? { agent_type: agent } : {}) }); // reviewer, oracle: read-only rules
+	const input = JSON.stringify({ tool_name: "Bash", tool_input: { command }, agent_type: agent });
 	const r = spawnSync(python, [WRITES_HOOK], { input, encoding: "utf8", timeout: 5000 });
 	return r.status === 2 ? r.stderr.trim().replace(/^BLOCKED:\s*/, "") : undefined;
 };
@@ -102,15 +101,7 @@ const strings = (v: unknown): string[] =>
 	typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(strings) : [];
 
 export default function (pi: ExtensionAPI) {
-	// Per session instance (subagent children get their own), reset on each user prompt.
-	let gated = false;
-	let flowSeen = false;
-	let attempts = 0; // assistant messages that called tools with no Flow line yet
-	let needsExit = false; // a Flow line other than `answer directly` was written
-	let chatFlow = false; // the chat row's Flow line was written: it owes the Exit only when the run called a tool (issue #41, K1)
-	let toolSeen = false;
-	let exitAsked = false;
-	let lastText = ""; // text of the latest assistant message: the final reply when the run settles
+	// Per session instance (subagent children get their own).
 	let approvedHere: string | undefined; // the tool call this copy got a yes for
 	let agent: string | undefined; // the pi-subagents agent this session runs as, if any
 
@@ -118,17 +109,11 @@ export default function (pi: ExtensionAPI) {
 	pi.on("before_agent_start", (event, ctx) => {
 		register(ctx);
 		const o = event.systemPromptOptions;
-		if (event.messageType === "user") {
-			flowSeen = needsExit = exitAsked = chatFlow = toolSeen = false;
-			attempts = 0;
-		}
 		// Same reach as a global ~/.pi/agent/AGENTS.md: off under --no-context-files, and pi-subagents children
 		// (tagged <active_agent .../>) get no global context by default.
-		gated = false;
 		agent = /<active_agent name="([\w-]+)"/.exec(`${o.customPrompt ?? ""}${o.appendSystemPrompt ?? ""}`)?.[1];
 		if (process.argv.includes("--no-context-files") || process.argv.includes("-nc")) return;
 		if (`${o.customPrompt ?? ""}${o.appendSystemPrompt ?? ""}`.includes("<active_agent ")) return;
-		gated = true;
 		// Global rules go first so a project AGENTS.md after them can override, as pi orders a global file.
 		if (o.contextFiles.some((f) => f.path === path)) return; // another copy added the rules
 		o.contextFiles.unshift({ path, content: readFileSync(path, "utf8").replaceAll("~/.pi/agent/", () => shared) });
@@ -165,48 +150,8 @@ export default function (pi: ExtensionAPI) {
 	});
 	pi.on("session_shutdown", unregister);
 
-	// A user message that arrives while a run is going (steer, follow-up) starts no new run, so before_agent_start does not
-	// fire for it. Its reply still owes an Exit list: allow the reminder once more.
-	pi.on("input", (event) => {
-		if (event.source !== "extension" && event.streamingBehavior) exitAsked = false;
-	});
-
-	pi.on("message_end", (event) => {
-		const m = event.message as { role?: string; content?: unknown };
-		if (m.role !== "assistant" || !Array.isArray(m.content)) return;
-		const parts = m.content as { type?: string; text?: string }[];
-		lastText = parts.map((c) => (c.type === "text" ? c.text : "")).join("\n");
-		const flows = lastText.split("\n").filter((l) => FLOW_LINE.test(l));
-		if (flows.length) flowSeen = true;
-		else if (!flowSeen && parts.some((c) => c.type === "toolCall")) attempts++;
-		if (parts.some((c) => c.type === "toolCall")) toolSeen = true;
-		if (flows.some((l) => !(/answer directly|answered in chat/i.test(l) || /Flow\s*:\s*[`*]*Question[`*]*(?:\s*(?:$|[(:→])|\s+[—–-])/.test(l)))) needsExit = true; // the chat row, by its flow, its Route name or its id
-		else if (flows.length) chatFlow = true;
-	});
-
-	// AGENTS.md Exit: every final reply except a chat answer that called no tool lists the row's Done-when items, each ✓ or ✗.
-	// One reminder per user prompt, so a model that cannot comply still settles (Claude Code: flow-skill-check, stop_hook_active).
-	pi.on("agent_before_settle", (event) => {
-		if (!gated || !(needsExit || (chatFlow && toolSeen)) || exitAsked || event.outcome !== "completed") return;
-		if (lastText.split("\n").some((l) => /[✓✗]/.test(l) && !FLOW_LINE.test(l))) return;
-		exitAsked = true;
-		if (event.entries.some((e) => (e as { customType?: string }).customType === "armarium-exit")) return; // another copy asked
-		const content =
-			"armarium-pi: this run has a `Flow:` line, but the final reply has no Exit list. Reply again and list the row's " +
-			"Done-when items, each ✓ with its evidence or ✗ with the reason (AGENTS.md Exit).";
-		return { entries: [...event.entries, { type: "custom_message", customType: "armarium-exit", content, display: true }], continue: true };
-	});
-
 	pi.on("tool_call", async (event, ctx) => {
 		if (event.toolName === "subagent") register(ctx); // the session key can change after the run started
-		if (gated && !flowSeen && attempts <= MAX_FLOW_BLOCKS) {
-			return {
-				block: true,
-				reason:
-					"armarium-pi: write a plain line starting `Flow:` (pi/AGENTS.md Route) in your reply text, not in thinking, " +
-					"then call tools. A chat answer that calls tools writes `Flow: answer directly` and ends with the Exit.",
-			};
-		}
 		const input = event.input as { command?: unknown; commands?: unknown; code?: unknown; path?: unknown };
 		// write and edit into a .git directory (config with a credential helper, hooks that run on commit) ask like a risky command
 		const gitFile = (event.toolName === "write" || event.toolName === "edit") && typeof input.path === "string" && inGit(input.path);

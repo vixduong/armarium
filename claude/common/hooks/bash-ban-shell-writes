@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 # (no -I in the shebang: Linux env takes "python3 -I" as one name. Safe without it: a script run by path
 # imports from its own folder, ~/.claude/hooks, not from the session's working directory.)
-# PreToolUse Bash gate: block file writes from the shell (heredoc into a file, echo/printf/cat > file,
-# sed -i, perl -i, tee, a python script fed on stdin). CLAUDE.md: write files with Edit/Write only.
+# PreToolUse Bash/PowerShell gate for the read-only agents (reviewer, oracle): block file writes from the shell (heredoc into
+# a file, echo/printf/cat > file, sed -i, perl -i, tee, a python script fed on stdin, log redirects, mkdir/rm/cp, git writes).
+# Any other caller, the main session included, passes at once: L0 dropped the shell-write ban for them.
 # Added 2026-11-15: eval run 2 (docs/rule-origins.md in armarium) measured 5/8 compliance with the prose rule and 0 blocks by any hook.
-# Allowed on purpose: heredoc into a command (git commit -F -), log redirects (make check > log 2>&1),
-# fd redirects, /dev/null. Escape hatch for the user (same file as bash-ban-raw-tools): touch /tmp/bash-raw-unlock-$PPID,
-# on Windows %TEMP%\bash-raw-unlock-<parent pid>, from a terminal of their own: a command that names the file is blocked here.
+# Allowed on purpose: heredoc into a command (git commit -F -), fd redirects to 1 or 2, /dev/null. A command that names
+# the unlock file of bash-ban-raw-tools (bash-raw-unlock-<pid>) is blocked: only the user creates it.
 # shortcut: a pattern check on the command text, so a variable, a glob, a script file or another language gets past it;
 # it catches the habit, not an agent that works at evading it. Upgrade to a sandbox if one is seen doing that.
 # Self-test: python3 -I ~/.claude/hooks/test_bash_ban_shell_writes.py
-import base64, json, os, re, sys, time
+import base64, json, os, re, sys
 
 try:
-    data = json.load(sys.stdin)
+    data = json.load(sys.stdin.buffer)  # bytes, read as UTF-8: a text stdin decodes by the locale (cp1252 on Windows)
 except Exception:
     sys.exit(0)  # malformed input must not block work
 tool = data.get("tool_name")
@@ -22,9 +22,10 @@ if tool not in ("Bash", "PowerShell"):
 # agent_type is set when the call comes from a subagent. These agents are read-only by their .md; Bash is
 # their only write path, so no file write is allowed, log redirects and the unlock file included.
 READ_ONLY = {"reviewer", "oracle"}
-agent = data.get("agent_type") or ""
+agent = data.get("agent_type")
+if not isinstance(agent, str) or agent not in READ_ONLY:  # a list or a dict is no agent name, and would not hash
+    sys.exit(0)
 UNLOCK_NAME = "bash-raw-unlock"
-unlock = os.path.join(os.environ.get("TEMP") or "/tmp" if os.name == "nt" else "/tmp", "%s-%d" % (UNLOCK_NAME, os.getppid()))
 
 cmd = (data.get("tool_input") or {}).get("command") or ""
 PLAIN = re.compile(r"[^A-Za-z0-9._/-]")
@@ -436,20 +437,9 @@ if reason == UNLOCK:
     sys.stderr.write("BLOCKED: this command names the unlock file. Only the user creates it, from a terminal of their own. "
                      "Ask the user in your reply if the block is in the way.\n")
     sys.exit(2)
-try:  # the user's unlock opens the write rules for 10 minutes; a future mtime (clock skew, forged) counts as expired
-    if agent not in READ_ONLY and os.path.isfile(unlock) and 0 <= time.time() - os.stat(unlock).st_mtime < 600:
-        sys.exit(0)
-except OSError:
-    pass
-if agent in READ_ONLY:
-    sys.stderr.write(
-        "BLOCKED: %s writes a file, and %s is read-only. Read long output in slices with "
-        "`| sed -n '<a>,<b>p'` or search it with `git grep -n <pattern> <rev> -- <path>`; "
-        "a file on another branch: `git show <rev>:<path> | sed -n '<a>,<b>p'`.\n" % (reason, agent)
-    )
-    sys.exit(2)
 sys.stderr.write(
-    "BLOCKED: %s writes a file from %s. Write files with the Write tool (new file) or Edit (change). "
-    "For a script, Write it to the scratchpad, then run it with `python3 -I <path>`.\n" % (reason, tool)
+    "BLOCKED: %s writes a file, and %s is read-only. Read long output in slices with "
+    "`| sed -n '<a>,<b>p'` or search it with `git grep -n <pattern> <rev> -- <path>`; "
+    "a file on another branch: `git show <rev>:<path> | sed -n '<a>,<b>p'`.\n" % (reason, agent)
 )
 sys.exit(2)

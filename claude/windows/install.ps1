@@ -6,12 +6,10 @@ $claude = Split-Path $PSScriptRoot
 $dest = Join-Path $env:USERPROFILE '.claude'
 $bak  = Join-Path $dest ("backups\armarium-" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 
-# CLAUDE.md lines that assume macOS/zsh; each must match once, or the repo text has drifted
-$patch = @(
-  @('~/.local/bin/codebase-memory-mcp cli', 'codebase-memory-mcp cli'),
-  @('- **RTK**: Bash runs as',  # {NL}: the file's own line ending
-    '- **Two shells**: the Bash tool is Git Bash (use `C:/...` paths); the PowerShell tool is pwsh 7 (use `;` or `&&`, not `&`). Write each command in the syntax of the tool you call.{NL}- **RTK**: Bash and PowerShell run as')
-)
+# CLAUDE.md gets one Windows line under ## Tools; the heading must be there, or the repo text has drifted
+# Two plain strings: @( @(a, b) ) would unroll into two strings, and the loop over it indexed a [char].
+$patchFrom = '## Tools'
+$patchTo   = '## Tools{NL}- **Two shells**: the Bash tool is Git Bash (use `C:/...` paths); the PowerShell tool is pwsh 7 (use `;` or `&&`, not `&`). Write each command in the syntax of the tool you call.'  # {NL}: the file's own line ending
 
 $files = foreach ($root in 'common', 'windows') {
   $base = Join-Path $claude $root
@@ -28,10 +26,8 @@ function Get-Wanted($f) {
   if ($f.Rel -ne 'CLAUDE.md') { return , [IO.File]::ReadAllBytes($f.Src) }
   $t = [IO.File]::ReadAllText($f.Src)
   $nl = if ($t.Contains("`r`n")) { "`r`n" } else { "`n" }
-  foreach ($p in $patch) {
-    if (-not $t.Contains($p[0])) { throw "CLAUDE.md patch target not found: $($p[0])" }
-    $t = $t.Replace($p[0], $p[1].Replace('{NL}', $nl))
-  }
+  if (-not $t.Contains($patchFrom)) { throw "CLAUDE.md patch target not found: $patchFrom" }
+  $t = $t.Replace($patchFrom, $patchTo.Replace('{NL}', $nl))
   , (New-Object Text.UTF8Encoding $false).GetBytes($t)
 }
 
