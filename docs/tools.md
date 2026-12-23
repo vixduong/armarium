@@ -1,10 +1,10 @@
 # Skills and scripts
 
-The repo ships three skills and two sets of scripts. The skills and `claude/common/bin/` install into `~/.claude` with the rest of `claude/common/`. `bin/` at the repo root stays in the clone and serves the repo itself.
+The repo ships four skills and two sets of scripts. The skills and `claude/common/bin/` install into `~/.claude` with the rest of `claude/common/`. `bin/` at the repo root stays in the clone and serves the repo itself.
 
 ## Skills
 
-All three are in `claude/common/skills/` and have `disable-model-invocation: true`, so only you start one, with its slash command.
+All four are in `claude/common/skills/`. Three have `disable-model-invocation: true`, so only you start one, with its slash command. The fourth, `config-finding`, is one the model calls itself.
 
 ### claude-md-audit
 
@@ -26,6 +26,10 @@ The skill is written for the owner's machine. Before you run it, change these in
 - the issue repo, `vixduong/armarium-audits`, which is private (step 6 and the Open issues check).
 
 It also calls the skills `writing-for-agents`, `retro` and `humanizer`; [requirements.md](requirements.md) says where each comes from. Each fix an audit led to has a row in [rule-origins.md](rule-origins.md), and the rows of its first run are under "Changed after watching one real session".
+
+### config-finding
+
+The model calls this skill when the config itself fails in a session: a pointer to a file that does not exist, a hook or skill that fails, an instruction that steered the work wrong. It finishes your task first, reads the facts with `session_audit.py "$CLAUDE_CODE_SESSION_ID" --errors`, reads the open issues and the stop rule's tracker for one that covers the fault, and then asks you whether to file it. It files nothing without your yes, and it proposes no fix beyond one sentence: [SCOPE.md](../SCOPE.md) decides what may enter. Like `claude-md-audit` it names the owner's paths and the private issue repo, so change those before you use it.
 
 ### eval-kit
 

@@ -113,6 +113,7 @@ First pull the repo, and on a copy install run the `cp` line of Install again. N
 - `memory-repo-symlink` moves a project's memory folder into its repo and links it back. Read its entry in [docs/hooks.md](docs/hooks.md) before you enable it.
 - `claude/common/playbooks/` and `RTK.md` are the process notes of the version before L0. Nothing loads them now.
 - `claude-md-audit` writes its reports to `/Users/Shared/claude-evals/` and adds rows to `~/projects/armarium/docs/rule-origins.md`. [docs/tools.md](docs/tools.md) lists the paths to change in its `SKILL.md`. Its prices in `session_audit.py` date from November 2026, and those of the 5.6 models from 2026-12-22.
+- `config-finding` is a skill the model calls itself when the config fails in a session. It offers to file an issue in my private repo `vixduong/armarium-audits`: change the repo in its `SKILL.md`, or remove the skill.
 - I run macOS and zsh, and Windows 11 on a second machine. CI runs the self-tests on Linux, macOS and Windows; I have not used the setup on Linux.
 
 ## Feedback

@@ -10,6 +10,7 @@ The files in this repo call other projects, and none of them is copied here. Thi
 | `jq` | `cbm-session-reminder`, `statusline-command.sh` | `brew install jq` |
 | `codebase-memory-mcp` | `cbm-session-reminder`, the optional code graph in `CLAUDE.md` | [DeusData/codebase-memory-mcp](https://github.com/DeusData/codebase-memory-mcp), install script in its README |
 | `node` | `update-skills.py` (through `npx`), `pi/test_armarium_pi.py` (node 22.18 or later; without node it skips) | [nodejs.org](https://nodejs.org/) |
+| `gh` | the `claude-md-audit` and `config-finding` skills, for the issues | [cli.github.com](https://cli.github.com/), then `gh auth login` |
 | `ffmpeg`, `ffprobe`, `yt-dlp` | the `video-ref` skill; `gallery-dl` in place of `yt-dlp` for an image post | `brew install ffmpeg yt-dlp`; the script names the missing one |
 
 `codebase-memory-mcp` re-indexes git repos when they change. A folder with no git stays at its first index unless you run `index_repository` again or set `config set watch_non_git true`. Each linked git worktree becomes its own permanent index; `config set ignore_worktrees true` skips them.
@@ -48,7 +49,7 @@ The two video plugins are off in user settings. Their skill descriptions take ab
 
 `claude/common/bin/update-skills.py` installs or updates these and the rest of its `SKILLS` list, 30 skills from five sources, with `npx skills@latest`. The example's `skillOverrides` turns off or limits skills on the owner's machine, some from that list; `bin/skill-reach` reports a hidden skill that a file still calls.
 
-The repo's own three skills (`claude-md-audit`, `eval-kit`, `video-ref`) install with `claude/common/`; [tools.md](tools.md) describes them.
+The repo's own four skills (`claude-md-audit`, `config-finding`, `eval-kit`, `video-ref`) install with `claude/common/`; [tools.md](tools.md) describes them.
 
 ## Named in the repo, not needed by what the examples wire
 
