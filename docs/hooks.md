@@ -33,7 +33,7 @@ The example has no hook for any other event. A PreToolUse hook blocks a call wit
 
 ## Files the hooks read
 
-- `fold_formats.py` holds the fold patterns of `write-fold-guard`. `session_audit.py` of the `claude-md-audit` skill counts folds with the same list.
+- `fold_formats.py` holds the fold patterns of `write-fold-guard`. `session_audit.py` of the `claude-md-audit` skill counts context-mode folds with the same pattern.
 - `path_only.py` gives `which(name)`: a program's full path from the absolute PATH entries only, because Windows starts a bare name from the project folder first. `armarium-links` and `claude/common/bin/snapshot.py` import it.
 - `skill_patches.json` is the patch list of `skill-patch`. It has one entry, for the `migration` skill.
 
@@ -47,8 +47,8 @@ Each hook has a self-test beside it, named after the hook with underscores: `pyt
 
 ## In the repo, not called by the settings example
 
-Three files in `claude/unix/hooks/` ship, and the example calls none of them. They left the example in December 2026, when `CLAUDE.md` was cut to its short form; [rule-origins.md](rule-origins.md) keeps that record.
+Three files in `claude/unix/hooks/` ship, and the example calls none of them. The first two left the example in December 2026, when `CLAUDE.md` was cut to its short form; [rule-origins.md](rule-origins.md) keeps that record.
 
-- `bash-ban-raw-tools` blocks a Bash command that starts with `cat`, `head`, `tail`, `find`, `grep`, `rg` or `wc`, and a `| head` or `| tail` after a reader. With `rtk` installed it lets the readers through. It stays because a `settings.json` written from an older example may still call it, and it works as before under PreToolUse, matcher `Bash`.
+- `bash-ban-raw-tools` blocks a Bash command that starts with `cat`, `head`, `tail`, `find`, `grep`, `rg` or `wc`, and a `| head` or `| tail` after a reader. With `rtk` installed it lets the readers through. You can unlock it for 10 minutes with `touch /tmp/bash-raw-unlock-$PPID`; the block messages do not say so, because the unlock is for you and not for the model. It stays because a `settings.json` written from an older example may still call it, and it works as before under PreToolUse, matcher `Bash`.
 - `run-cli-hook` finds a CLI such as `rtk` when the hook environment lacks its PATH entry, runs it, and exits 0 if it is not installed. A Code Mode REPL call (`tool_use_id` starting `repl_`) skips the CLI. It stays because `bash-ban-raw-tools` calls it to look for `rtk`, and because `run-cli-hook rtk hook claude` under PreToolUse, matcher `Bash`, is how `rtk` rewrites Bash calls.
 - `codemode-ponytail-band` is a shell shim that starts `codemode_ponytail_band.py`. It stays for a `settings.json` that still calls the old name.

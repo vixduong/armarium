@@ -37,7 +37,7 @@ Ten small coding scenarios on Opus, three runs per cell:
 
 All three passed every outcome check, 87 of 87. The extra cost over no config pays for process. In the two bug-fix scenarios a session with this config saw its new test fail before it wrote the fix in 6 of 6 runs, and a session with no config in 0 of 6.
 
-The plugins were measured the same way. Ponytail at level `ultra` cost 0.8x and took 0.7x the time of the same rules without it, so it is on. Context-mode and a higher effort level showed no gain, so context-mode is off and effort stays `medium`.
+The plugins had a round of their own, five scenarios with six to nine runs per cell. Ponytail at level `ultra` cost 0.8x and took 0.7x the time of the same rules without it, so it is on. Context-mode and a higher effort level showed no gain, so context-mode is off and effort stays `medium`.
 
 These numbers come from one model, small tasks on fixtures and three runs per cell, so only a large effect shows. The kits are in a private repo. [docs/rule-origins.md](docs/rule-origins.md) has the numbers paragraph by paragraph and the incident behind each rule. I am leaving the rules alone for 14 days of real work on my two machines before I judge them again.
 
@@ -91,28 +91,28 @@ Before you commit here, run `git config core.hooksPath .githooks` once, so `bin/
 Settings are opt-in. Copy into your own `settings.json` only the blocks you want from `settings.example.json`, at least the `hooks` block if you want the hooks to run. Read these before you copy them:
 
 - `permissions.defaultMode` is `auto`, and `skipDangerousModePermissionPrompt` and `skipAutoPermissionPrompt` are on, so Claude Code stops asking before many actions.
-- `permissions.deny` has 84 rules: reads of `.env`, `~/.ssh` and `~/.aws`, and the git commands that throw work away (any with `--hard`, `clean`, `checkout --`, `restore`, `stash drop` and `clear`, a forced `checkout` or `switch`).
+- `permissions.deny` has 84 rules: reads of `.env`, `~/.ssh` and `~/.aws`, and the git commands that throw work away (any with `--hard`, `clean`, `checkout --` and `checkout .`, `restore`, `stash drop` and `stash clear`, and `checkout` or `switch` with `-f`, `--force` or `--discard-changes`).
 - The model choices are mine: `haiku` as the default model, `claude-opus-5-6` as advisor, effort `medium`.
 - Ponytail is on at level `ultra` (env key `PONYTAIL_DEFAULT_MODE`) and context-mode is off. [docs/requirements.md](docs/requirements.md) says how to change either.
 
 ## Upgrading from an install made before L0
 
-No step copies `settings.example.json` over your `settings.json`, so edit the live file by hand against `claude/unix/settings.example.json`:
+First pull the repo, and on a copy install run the `cp` line of Install again. No step copies `settings.example.json` over your `settings.json`, so then edit the live file by hand against `claude/unix/settings.example.json`:
 
-1. `hooks.Stop`: delete the block. `flow-skill-check` and `reviewer-gate` are gone from the repo; on a symlink install their links dangle and fail with exit 127 at the end of every turn.
+1. `hooks.Stop`: delete the block. `flow-skill-check` and `reviewer-gate` are gone from the repo; on a symlink install their links dangle and fail with exit 127 at the end of every turn, and on a copy install the old copies keep running.
 2. `hooks.PreToolUse`, matcher `Bash`: keep only `bash-ban-shell-writes`; drop `bash-ban-raw-tools` and the `run-cli-hook rtk hook claude` entry.
 3. `env.PONYTAIL_DEFAULT_MODE`: `"ultra"`.
 4. `enabledPlugins`: `"context-mode@context-mode": false`, in the same edit as step 2.
 5. `availableModels`, `modelSettings` and `advisorModel`: as in the example.
 6. `permissions.deny`: copy the array from the example.
-7. Remove the links in `~/.claude/hooks` to the five files the repo no longer has: `flow-skill-check`, `reviewer-gate`, `route.py`, `test_flow_skill_check.py` and `test_reviewer_gate.py`. `armarium-links` names such links at session start.
+7. Remove from `~/.claude/hooks` the five files the repo no longer has: `flow-skill-check`, `reviewer-gate`, `route.py`, `test_flow_skill_check.py` and `test_reviewer_gate.py`. On a symlink install they are dangling links, which `armarium-links` names at session start; on a copy install they are stale copies.
 
 ## Read before you copy
 
 - `CLAUDE.md` points at `~/.claude/agent-tuning.md`, `~/.claude/CODING_STANDARDS.md` and `~/.claude/rules/`, which the install copies from `claude/common/`.
 - `memory-repo-symlink` moves a project's memory folder into its repo and links it back. Read its entry in [docs/hooks.md](docs/hooks.md) before you enable it.
 - `claude/common/playbooks/` and `RTK.md` are the process notes of the version before L0. Nothing loads them now.
-- `claude-md-audit` writes its reports to `/Users/Shared/claude-evals/` and adds rows to `~/projects/armarium/docs/rule-origins.md`. Change both paths in its step 7. Its prices in `session_audit.py` date from November 2026, and those of the 5.6 models from 2026-12-22.
+- `claude-md-audit` writes its reports to `/Users/Shared/claude-evals/` and adds rows to `~/projects/armarium/docs/rule-origins.md`. [docs/tools.md](docs/tools.md) lists the paths to change in its `SKILL.md`. Its prices in `session_audit.py` date from November 2026, and those of the 5.6 models from 2026-12-22.
 - I run macOS and zsh, and Windows 11 on a second machine. CI runs the self-tests on Linux, macOS and Windows; I have not used the setup on Linux.
 
 ## Feedback
