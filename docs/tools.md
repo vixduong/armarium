@@ -21,7 +21,7 @@ Each failed check is filed by layer: CLAUDE.md, rule, skill, agent, hook, plugin
 
 The skill is written for the owner's machine. Before you run it, change these in its `SKILL.md`:
 
-- the report path, `/Users/Shared/claude-evals/session-<id8>/report.md` (step 7);
+- the report path, `/Users/Shared/claude-evals/session-<id8>/report.md` (steps 6 and 7);
 - `~/projects/armarium`, where it reads `git log` and adds rows to `docs/rule-origins.md` (steps 3 and 7);
 - the issue repo, `vixduong/armarium-audits`, which is private (step 6 and the Open issues check).
 
