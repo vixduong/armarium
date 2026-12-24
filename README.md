@@ -48,6 +48,7 @@ claude/common/    shared by every OS: CLAUDE.md, CODING_STANDARDS.md, agent-tuni
                   agents/, bin/, hooks/, rules/, skills/
 claude/unix/      macOS and Linux: bash hooks, status line, settings.example.json
 claude/windows/   Python ports of those hooks, status line, installer, settings.example.json
+claude/cloud/     setup.sh, the install for cloud sessions at claude.ai/code
 pi/               the same rule set for the pi coding agent, as a pi package
 bin/              check (the repo gate), hook-diff, hook-bench, skill-reach, wsl-check
 docs/             the detail this page leaves out
@@ -62,6 +63,7 @@ docs/             the detail this page leaves out
 | [docs/tools.md](docs/tools.md) | the skills and scripts that ship here, and the repo gate |
 | [docs/pi.md](docs/pi.md) | installing the pi package and what it checks |
 | [claude/windows/README.md](claude/windows/README.md) | the Windows install and its known gaps |
+| [docs/cloud.md](docs/cloud.md) | the install for cloud sessions, and what was checked there |
 | [docs/rule-origins.md](docs/rule-origins.md) | the incident and evidence behind each rule |
 
 ## Install
@@ -82,7 +84,7 @@ To follow the repo instead of copying it, link each file and enable the `armariu
 git ls-files claude/common claude/unix | grep -v settings.example.json | while read f; do d=~/.claude/${f#claude/*/}; mkdir -p "$(dirname "$d")"; [ -e "$d" ] || ln -s "$PWD/$f" "$d"; done
 ```
 
-Windows and pi have their own steps: [claude/windows/README.md](claude/windows/README.md) and [docs/pi.md](docs/pi.md).
+Windows, pi and cloud sessions have their own steps: [claude/windows/README.md](claude/windows/README.md), [docs/pi.md](docs/pi.md) and [docs/cloud.md](docs/cloud.md).
 
 Before you commit here, run `git config core.hooksPath .githooks` once, so `bin/check` runs on each commit.
 
@@ -114,7 +116,7 @@ First pull the repo, and on a copy install run the `cp` line of Install again. N
 - `claude/common/playbooks/` and `RTK.md` are the process notes of the version before L0. Nothing loads them now.
 - `claude-md-audit` writes its reports to `/Users/Shared/claude-evals/` and adds rows to `~/projects/armarium/docs/rule-origins.md`. [docs/tools.md](docs/tools.md) lists the paths to change in its `SKILL.md`. Its prices in `session_audit.py` date from November 2026, and those of the 5.6 models from 2026-12-22.
 - `config-finding` is a skill the model calls itself when the config fails in a session. It offers to file an issue in my private repo `vixduong/armarium-audits`: change the repo in its `SKILL.md`, or remove the skill.
-- I run macOS and zsh, and Windows 11 on a second machine. CI runs the self-tests on Linux, macOS and Windows; I have not used the setup on Linux.
+- I run macOS and zsh, and Windows 11 on a second machine. CI runs the self-tests on Linux, macOS and Windows; I have not used the setup on Linux, apart from cloud sessions ([docs/cloud.md](docs/cloud.md)).
 
 ## Feedback
 

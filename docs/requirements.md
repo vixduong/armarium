@@ -7,7 +7,7 @@ The files in this repo call other projects, and none of them is copied here. Thi
 | What | Used by | Where to get it |
 |---|---|---|
 | `python3` | the seven hooks in `claude/common/hooks/` (`agent-no-downgrade`, `bash-ban-shell-writes`, `write-fold-guard`, `armarium-links`, `skill-model-invocable`, `skill-patch`, `codemode_ponytail_band.py`), `bin/check` and the other `bin/` scripts, the `.py` scripts in `claude/common/bin/` and in the skills, every self-test, armarium-pi's shell-write check | preinstalled on macOS; your package manager elsewhere |
-| `jq` | `cbm-session-reminder`, `statusline-command.sh` | `brew install jq` |
+| `jq` | `cbm-session-reminder`, `statusline-command.sh`, `claude/cloud/setup.sh` | `brew install jq` |
 | `codebase-memory-mcp` | `cbm-session-reminder`, the optional code graph in `CLAUDE.md` | [DeusData/codebase-memory-mcp](https://github.com/DeusData/codebase-memory-mcp), install script in its README |
 | `node` | `update-skills.py` (through `npx`), `pi/test_armarium_pi.py` (node 22.18 or later; without node it skips) | [nodejs.org](https://nodejs.org/) |
 | `gh` | the `claude-md-audit` and `config-finding` skills, for the issues | [cli.github.com](https://cli.github.com/), then `gh auth login` |
