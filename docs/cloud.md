@@ -23,12 +23,13 @@ The script then runs for every session that uses the environment, whatever repos
 ## What it installs
 
 - `claude/common/` and `claude/unix/`, copied into `~/.claude` as in the Install section of the [README](../README.md).
-- A `~/.claude/settings.json` with two things from `claude/unix/settings.example.json`: the three `PreToolUse` hooks and `env.PONYTAIL_DEFAULT_MODE`. Its other keys are kept.
+- A `~/.claude/settings.json` with three things from `claude/unix/settings.example.json`: the three `PreToolUse` hooks, `env.PONYTAIL_DEFAULT_MODE` and `skillOverrides`. Its other keys are kept.
 - Each plugin the example turns on (`ponytail` and `humanizer`), with `claude plugin marketplace add` and `claude plugin install`. Each rebuild installs the version its marketplace has that day: nothing pins one, and the example's `autoUpdate: false` is not carried over.
+- The 30 skills in the `SKILLS` list of `claude/common/bin/update-skills.py`, which the script runs once. Then it runs, once, the two `SessionStart` hooks of the example that fix up installed skills: `skill-model-invocable review-animations` and `skill-patch` ([hooks.md](hooks.md)).
 - `~/.claude/.ponytail-band` with `off`, the flag `/ponytail band off` writes: ponytail's band above the prompt stays hidden. The band mod itself stays registered, which matters only where Code Mode is on (the Code Mode row of [rule-origins.md](rule-origins.md)), and the script does not turn Code Mode on.
 - The flag file `~/.claude/.ponytail-statusline-nudged`. Without it ponytail tells each new session to offer its statusline badge, because every cloud VM looks like a first run.
 
-It leaves out the rest of the example, which is written for a local machine: the permission mode and `deny` rules, the model choices, the status line, `skillOverrides`, and the six `SessionStart` hooks. The programs and skills in [requirements.md](requirements.md) are not installed either, apart from those the VM already has.
+It leaves out the rest of the example, which is written for a local machine: the permission mode and `deny` rules, the model choices, the status line, and the other four `SessionStart` hooks. The programs in [requirements.md](requirements.md) are not installed either, apart from those the VM already has.
 
 ## When a change reaches the cloud
 
@@ -47,15 +48,17 @@ Checked in new sessions on an Anthropic-hosted `Default` environment, each start
 | `ponytail` 5.4.0, `humanizer` 5.0.2 | installed and enabled; the session started with `PONYTAIL MODE ACTIVE — level: ultra`, and the skills of both plugins were listed |
 | `git clone` of a public repository the session does not have | allowed |
 | `~/.claude/.ponytail-band` | reads `off` |
+| `update-skills.py`, run by hand in a session | exit 0 after 11 s, 30 skills installed |
 | ponytail's statusline offer | absent from the session's starting context |
 
 Not checked:
 
 - a session started on another repository, and a thread in a project;
 - `bash-ban-shell-writes` and `write-fold-guard`, which are in `settings.json` but did not fire;
-- the three skills with `disable-model-invocation: true`, which are on disk and which only a slash command starts;
+- the repo's three skills with `disable-model-invocation: true`, which are on disk and which only a slash command starts;
 - a call that runs one of the five agents to its end;
-- a pinned plugin version, and a `claude plugin` call that hangs: the script sets no timeout.
+- a pinned plugin version, and a `claude plugin` or `npx` call that hangs: the script sets no timeout, and `update-skills.py` waits up to 300 s for each of its five sources;
+- the skill steps as part of a setup script: the skills listed in a new session, `skillOverrides` applied, `review-animations` callable.
 
 ## Remove
 
