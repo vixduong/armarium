@@ -42,7 +42,7 @@ To check the result, run `python -I bin\verify_windows_install.py` from the clon
 2. `hooks.PreToolUse`, matcher `Bash|PowerShell`: replace the entry whose `args` are `bash_gate.py rtk hook claude` with the `bash-ban-shell-writes` entry of the example.
 3. `env.PONYTAIL_DEFAULT_MODE`: `"ultra"`.
 4. `enabledPlugins`: `"context-mode@context-mode": false`, in the same edit as step 2.
-5. `availableModels`, `modelSettings` and `advisorModel`: as in the example.
+5. `availableModels` and `modelSettings`: as in the example. Delete `advisorModel`: the example no longer has it.
 6. `permissions.deny`: copy the array from the example.
 7. Delete from `~\.claude\hooks` the stale copies of the five files the repo no longer has: `flow-skill-check`, `reviewer-gate`, `route.py`, `test_flow_skill_check.py` and `test_reviewer_gate.py`.
 
