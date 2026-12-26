@@ -382,7 +382,6 @@
       "effortLevel": "high"
     }
   },
-  "advisorModel": "claude-opus-5-6",
   "skipDangerousModePermissionPrompt": true,
   "theme": "auto",
   "editorMode": "normal",

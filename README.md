@@ -94,7 +94,7 @@ Settings are opt-in. Copy into your own `settings.json` only the blocks you want
 
 - `permissions.defaultMode` is `auto`, and `skipDangerousModePermissionPrompt` and `skipAutoPermissionPrompt` are on, so Claude Code stops asking before many actions.
 - `permissions.deny` has 84 rules: reads of `.env`, `~/.ssh` and `~/.aws`, and the git commands that throw work away (any with `--hard`, `clean`, `checkout --` and `checkout .`, `restore`, `stash drop` and `stash clear`, and `checkout` or `switch` with `-f`, `--force` or `--discard-changes`).
-- The model choices are mine: `haiku` as the default model, `claude-opus-5-6` as advisor, effort `medium`.
+- The model choices are mine: `haiku` as the default model, effort `medium`. There is no `advisorModel`: Claude Code turns the advisor off on 2027-01-05 for subscription and Console accounts. Delete the key from your `settings.json` if you have it.
 - Ponytail is on at level `ultra` (env key `PONYTAIL_DEFAULT_MODE`) and context-mode is off. [docs/requirements.md](docs/requirements.md) says how to change either.
 
 ## Upgrading from an install made before L0
@@ -105,7 +105,7 @@ First pull the repo, and on a copy install run the `cp` line of Install again. N
 2. `hooks.PreToolUse`, matcher `Bash`: keep only `bash-ban-shell-writes`; drop `bash-ban-raw-tools` and the `run-cli-hook rtk hook claude` entry.
 3. `env.PONYTAIL_DEFAULT_MODE`: `"ultra"`.
 4. `enabledPlugins`: `"context-mode@context-mode": false`, in the same edit as step 2.
-5. `availableModels`, `modelSettings` and `advisorModel`: as in the example.
+5. `availableModels` and `modelSettings`: as in the example. Delete `advisorModel`: the example no longer has it.
 6. `permissions.deny`: copy the array from the example.
 7. Remove from `~/.claude/hooks` the five files the repo no longer has: `flow-skill-check`, `reviewer-gate`, `route.py`, `test_flow_skill_check.py` and `test_reviewer_gate.py`. On a symlink install they are dangling links, which `armarium-links` names at session start; on a copy install they are stale copies.
 
